@@ -84,6 +84,15 @@ const ShowFees = () => {
           continue;
         }
 
+        const rawDue = row['Due Date (YYYY-MM-DD)'] || row['dueDate'];
+        let dueDate = new Date().toISOString().split('T')[0];
+        if (typeof rawDue === 'number') {
+          const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+          dueDate = new Date(excelEpoch.getTime() + rawDue * 86400000).toISOString().split('T')[0];
+        } else if (rawDue) {
+          dueDate = String(rawDue);
+        }
+
         const feeStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase() || 'paid';
         try {
           const res = await feeAPI.create({
@@ -91,11 +100,11 @@ const ShowFees = () => {
             feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee'),
             amount,
             paidAmount: feeStatus === 'paid' ? amount : 0,
-            dueDate: row['Due Date (YYYY-MM-DD)'] || row['dueDate'] || new Date().toISOString().split('T')[0],
+            dueDate,
             status: feeStatus,
             description: String(row['Description'] || row['description'] || '')
           });
-          const createdId = res?.data?.data?._id || res?.data?._id;
+          const createdId = res?.data?.data?._id || res?.data?._id || res?._id || res?.id;
           if (feeStatus === 'paid' && createdId) {
             await feeAPI.payFee(createdId, { paymentMethod: 'Cash', paidAmount: amount });
           }
