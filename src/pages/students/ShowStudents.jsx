@@ -7,7 +7,7 @@ import { useRole } from '../../context/RoleContext';
 import Loader from '../../components/Loader';
 import Pagination from '../../components/Pagination';
 import { PrintStudentListButton, PrintPageButton } from '../../components/PrintButton';
-import { HiSearch, HiPlus, HiEye, HiPencil, HiTrash, HiUsers, HiCheckCircle, HiCash, HiPrinter, HiRefresh, HiUpload } from 'react-icons/hi';
+import { HiSearch, HiPlus, HiEye, HiPencil, HiTrash, HiUsers, HiCheckCircle, HiCash, HiPrinter, HiRefresh, HiUpload, HiDownload } from 'react-icons/hi';
 import { FaRupeeSign, FaLock } from 'react-icons/fa';
 import EmployeeFeeRequestModal from '../../components/EmployeeFeeRequestModal';
 import * as XLSX from 'xlsx';
