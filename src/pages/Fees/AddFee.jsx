@@ -5,8 +5,7 @@ import toast from 'react-hot-toast';
 import { feeAPI, studentAPI } from '../../utils/api';
 import { useRole } from '../../context/RoleContext';
 import Loader from '../../components/Loader';
-import { HiRefresh, HiArrowLeft, HiPlus, HiDownload, HiSearch } from 'react-icons/hi';
-import * as XLSX from 'xlsx';
+import { HiRefresh, HiArrowLeft, HiPlus, HiSearch } from 'react-icons/hi';
 
 // Fee Balance Display Component
 const FeeBalanceDisplay = ({ studentId, feeType, selectedStudent }) => {
@@ -190,29 +189,6 @@ const AddFee = () => {
     }));
     setMaxFeeAmount('');
     checkPaidFeeTypes(student._id);
-  };
-
-  const handleDownloadTemplate = () => {
-    const templateData = [
-      {
-        'Roll Number': 'ERA001',
-        'Student Name': 'Rahul Sharma',
-        'Fee Type': 'Tuition Fee',
-        'Amount': 25000,
-        'Payment Mode': 'Cash',
-        'Transaction ID': '',
-        'Bank Name': '',
-        'Cheque/DD Number': '',
-        'Next Due Date': '2026-12-31',
-        'Payment Date': '2026-12-29',
-        'Remark': 'Semester 1 Tuition Fee'
-      }
-    ];
-    const ws = XLSX.utils.json_to_sheet(templateData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Add Fee Template');
-    XLSX.writeFile(wb, 'Fee_Add_Template.xlsx');
-    toast.success('Fee template downloaded!');
   };
 
   const handleInputChange = (e) => {
@@ -631,24 +607,14 @@ const AddFee = () => {
   return (
     <div className="space-y-4 sm:space-y-6 max-w-full overflow-x-hidden">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => navigate('/fees/show')}
-            className="bg-gray-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-gray-600 transition-colors duration-200 flex items-center justify-center space-x-2 text-sm sm:text-base"
-          >
-            <HiArrowLeft className="w-4 h-4" />
-            <span>Back to Fees</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadTemplate}
-            className="bg-teal-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-teal-600 transition-colors duration-200 flex items-center justify-center space-x-2 text-sm sm:text-base"
-          >
-            <HiDownload className="w-4 h-4" />
-            <span>Template</span>
-          </button>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-8">
+        <button
+          onClick={() => navigate('/fees/show')}
+          className="bg-gray-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-gray-600 transition-colors duration-200 flex items-center justify-center space-x-2 text-sm sm:text-base w-full sm:w-auto"
+        >
+          <HiArrowLeft className="w-4 h-4" />
+          <span>Back to Fees</span>
+        </button>
         <div className="min-w-0 flex-1 text-right mr-10">
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 mr-20">Add Fee</h1>
           <p className="text-sm sm:text-base text-gray-600 mt-1">Collect fee from students</p>

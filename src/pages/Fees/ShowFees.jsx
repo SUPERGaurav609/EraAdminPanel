@@ -33,15 +33,20 @@ const ShowFees = () => {
       {
         'Roll Number': 'ERA001',
         'Student Name': 'Rahul Sharma',
-        'Fee Type': 'Tuition Fee',
-        'Amount': 25000,
+        'Total fee': 0,
+        'Tuition Fee': 0,
+        'Hostel Fee': 0,
+        'Security Fee': 0,
+        'AC Charge': 0,
+        'Miscellaneous Fee': 0,
+        'Fine': 0,
         'Payment Mode': 'Cash',
         'Next Due Date': '2026-12-31',
         'Payment Date': '2026-12-29',
         'Transaction ID': '',
         'Cheque/DD Number': '',
         'Bank Name': '',
-        'Remark': 'Semester 1 Tuition Fee'
+        'Remark': ''
       }
     ];
     const ws = XLSX.utils.json_to_sheet(templateData);
@@ -101,10 +106,34 @@ const ShowFees = () => {
           continue;
         }
 
-        const amount = Number(row['Amount'] || row['amount'] || 0);
-        if (!amount || isNaN(amount) || amount <= 0) {
+        const feeColumns = [
+          'Total fee',
+          'Tuition Fee',
+          'Hostel Fee',
+          'Security Fee',
+          'AC Charge',
+          'Miscellaneous Fee',
+          'Fine'
+        ];
+
+        const feeEntries = feeColumns
+          .map(col => ({ feeType: col, amount: Number(row[col] || 0) }))
+          .filter(item => !isNaN(item.amount) && item.amount > 0);
+
+        // Fallback for legacy single Fee Type + Amount format
+        if (feeEntries.length === 0) {
+          const legacyAmount = Number(row['Amount'] || row['amount'] || 0);
+          if (legacyAmount > 0) {
+            feeEntries.push({
+              feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee').trim(),
+              amount: legacyAmount
+            });
+          }
+        }
+
+        if (feeEntries.length === 0) {
           failCount++;
-          importErrors.push(`Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber}): Amount must be greater than 0`);
+          importErrors.push(`Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber}): Enter an amount > 0 in at least one fee column`);
           continue;
         }
 
@@ -119,54 +148,57 @@ const ShowFees = () => {
         );
 
         const feeStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase() || 'paid';
-        const paidAmt = Number(row['Paid Amount'] || row['paidAmount'] || (feeStatus === 'paid' ? amount : 0));
         const payMode = String(row['Payment Mode'] || row['Payment Method'] || row['paymentMethod'] || 'Cash').trim();
         const transactionId = String(row['Transaction ID'] || row['transactionId'] || '').trim();
         const checkNumber = String(row['Cheque/DD Number'] || row['checkNumber'] || '').trim();
         const bankName = String(row['Bank Name'] || row['bankName'] || '').trim();
         const desc = String(row['Remark'] || row['Description/Remark'] || row['Description'] || row['description'] || '').trim();
 
-        try {
-          const res = await feeAPI.create({
-            studentId: matchedStudent._id,
-            feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee').trim(),
-            amount,
-            paidAmount: feeStatus === 'paid' ? paidAmt : 0,
-            dueDate,
-            paidDate: feeStatus === 'paid' ? paidDate : undefined,
-            paymentMethod: payMode !== 'N/A' ? payMode : 'Cash',
-            transactionId: transactionId || undefined,
-            checkNumber: checkNumber || undefined,
-            bankName: bankName || undefined,
-            status: feeStatus,
-            description: desc
-          });
-          let createdId = res?.data?.data?._id || res?.data?._id || res?._id || res?.id;
-          if (feeStatus === 'paid') {
-            if (!createdId) {
-              const allRes = await feeAPI.getAll();
-              const list = allRes?.data?.data || allRes?.data || [];
-              const latest = list.find(
-                (f) => String(f.studentId?._id || f.studentId) === String(matchedStudent._id) && f.status !== 'paid'
-              );
-              createdId = latest?._id;
+        for (const entry of feeEntries) {
+          const amount = entry.amount;
+          const paidAmt = feeStatus === 'paid' ? amount : Number(row['Paid Amount'] || row['paidAmount'] || 0);
+          try {
+            const res = await feeAPI.create({
+              studentId: matchedStudent._id,
+              feeType: entry.feeType,
+              amount,
+              paidAmount: feeStatus === 'paid' ? paidAmt : 0,
+              dueDate,
+              paidDate: feeStatus === 'paid' ? paidDate : undefined,
+              paymentMethod: payMode !== 'N/A' ? payMode : 'Cash',
+              transactionId: transactionId || undefined,
+              checkNumber: checkNumber || undefined,
+              bankName: bankName || undefined,
+              status: feeStatus,
+              description: desc
+            });
+            let createdId = res?.data?.data?._id || res?.data?._id || res?._id || res?.id;
+            if (feeStatus === 'paid') {
+              if (!createdId) {
+                const allRes = await feeAPI.getAll();
+                const list = allRes?.data?.data || allRes?.data || [];
+                const latest = list.find(
+                  (f) => String(f.studentId?._id || f.studentId) === String(matchedStudent._id) && f.status !== 'paid'
+                );
+                createdId = latest?._id;
+              }
+              if (createdId) {
+                await feeAPI.payFee(createdId, {
+                  paymentMethod: payMode !== 'N/A' ? payMode : 'Cash',
+                  paidAmount: paidAmt,
+                  paidDate,
+                  transactionId: transactionId || undefined,
+                  checkNumber: checkNumber || undefined,
+                  bankName: bankName || undefined
+                });
+              }
             }
-            if (createdId) {
-              await feeAPI.payFee(createdId, {
-                paymentMethod: payMode !== 'N/A' ? payMode : 'Cash',
-                paidAmount: paidAmt,
-                paidDate,
-                transactionId: transactionId || undefined,
-                checkNumber: checkNumber || undefined,
-                bankName: bankName || undefined
-              });
-            }
+            successCount++;
+          } catch (err) {
+            failCount++;
+            const msg = err?.response?.data?.message || err?.message || 'Failed to save fee';
+            importErrors.push(`Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber} | ${entry.feeType}): ${msg}`);
           }
-          successCount++;
-        } catch (err) {
-          failCount++;
-          const msg = err?.response?.data?.message || err?.message || 'Failed to save fee';
-          importErrors.push(`Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber}): ${msg}`);
         }
       }
 
