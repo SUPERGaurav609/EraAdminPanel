@@ -15,6 +15,9 @@ const ShowFees = () => {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [filterMonth, setFilterMonth] = useState('');
+  const [filterYear, setFilterYear] = useState('');
+  const [filterDate, setFilterDate] = useState('');
   const [fees, setFees] = useState([]);
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -165,6 +168,36 @@ const ShowFees = () => {
     }
   };
 
+  const formatDateTime = (dateString) => {
+    if (!dateString) return null;
+    try {
+      const date = new Date(dateString);
+      if (isNaN(date.getTime())) return null;
+      const day = String(date.getDate()).padStart(2, '0');
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const year = date.getFullYear();
+      const time = date.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      });
+      return { date: `${day}/${month}/${year}`, time };
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const getLatestPaymentDate = (feesList) => {
+    if (!Array.isArray(feesList) || feesList.length === 0) return null;
+    const paidFees = feesList.filter(f => f.status === 'paid' || f.status === 'Paid' || f.status === 'PAID');
+    const sourceList = paidFees.length > 0 ? paidFees : [];
+    const timestamps = sourceList
+      .map(f => new Date(f.paidDate || f.updatedAt || f.createdAt).getTime())
+      .filter(t => !isNaN(t) && t > 0);
+    if (timestamps.length === 0) return null;
+    return new Date(Math.max(...timestamps));
+  };
+
 
   useEffect(() => {
     fetchFees();
@@ -278,9 +311,51 @@ const ShowFees = () => {
     overdue: allStudentSummaries.filter(s => s.studentStatus === 'overdue').length
   }), [allStudentSummaries]);
 
+  const availableYears = React.useMemo(() => {
+    const years = new Set([new Date().getFullYear()]);
+    fees.forEach(f => {
+      const d = new Date(f.paidDate || f.dueDate || f.createdAt);
+      if (!isNaN(d.getTime())) years.add(d.getFullYear());
+    });
+    students.forEach(s => {
+      const d = new Date(s.admissionDate || s.createdAt);
+      if (!isNaN(d.getTime())) years.add(d.getFullYear());
+    });
+    return Array.from(years).sort((a, b) => b - a);
+  }, [fees, students]);
+
+  const matchesDateFilterForStudent = (item) => {
+    if (!filterYear && !filterMonth && !filterDate) return true;
+    const candidateDates = [];
+    if (Array.isArray(item.fees) && item.fees.length > 0) {
+      item.fees.forEach(f => {
+        const d = f.paidDate || f.dueDate || f.createdAt;
+        if (d) candidateDates.push(d);
+      });
+    } else if (item.student) {
+      const d = item.student.admissionDate || item.student.createdAt;
+      if (d) candidateDates.push(d);
+    }
+
+    return candidateDates.some(raw => {
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return false;
+      if (filterYear && d.getFullYear() !== Number(filterYear)) return false;
+      if (filterMonth && (d.getMonth() + 1) !== Number(filterMonth)) return false;
+      if (filterDate) {
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        if (`${yyyy}-${mm}-${dd}` !== filterDate) return false;
+      }
+      return true;
+    });
+  };
+
   const uniqueStudents = allStudentSummaries.filter(item => {
     const matchesStatus = filterStatus === 'all' || item.studentStatus === filterStatus;
     if (!matchesStatus) return false;
+    if (!matchesDateFilterForStudent(item)) return false;
 
     if (!searchTerm.trim()) return true;
     const q = searchTerm.toLowerCase();
@@ -809,15 +884,77 @@ const ShowFees = () => {
         </div>
       </div>
 
-      {/* Search */}
+      {/* Search & Date Filters */}
       <div className="w-full bg-white rounded-xl shadow-sm p-3 sm:p-4">
-        <input
-          type="text"
-          placeholder="Search by student name or fee type..."
-          value={searchTerm}
-          onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-          className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm sm:text-base"
-        />
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          <div className="md:col-span-5">
+            <input
+              type="text"
+              placeholder="Search by student name or fee type..."
+              value={searchTerm}
+              onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+              className="w-full px-3 sm:px-4 py-2 sm:py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <select
+              value={filterYear}
+              onChange={(e) => { setFilterYear(e.target.value); setCurrentPage(1); }}
+              className="w-full px-3 py-2 sm:py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm bg-white"
+            >
+              <option value="">All Years</option>
+              {availableYears.map(yr => (
+                <option key={yr} value={yr}>{yr}</option>
+              ))}
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <select
+              value={filterMonth}
+              onChange={(e) => { setFilterMonth(e.target.value); setCurrentPage(1); }}
+              className="w-full px-3 py-2 sm:py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm bg-white"
+            >
+              <option value="">All Months</option>
+              <option value="1">January</option>
+              <option value="2">February</option>
+              <option value="3">March</option>
+              <option value="4">April</option>
+              <option value="5">May</option>
+              <option value="6">June</option>
+              <option value="7">July</option>
+              <option value="8">August</option>
+              <option value="9">September</option>
+              <option value="10">October</option>
+              <option value="11">November</option>
+              <option value="12">December</option>
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <input
+              type="date"
+              value={filterDate}
+              onChange={(e) => { setFilterDate(e.target.value); setCurrentPage(1); }}
+              onClick={(e) => e.target.showPicker && e.target.showPicker()}
+              className="w-full px-3 py-2 sm:py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+            />
+          </div>
+          {(filterYear || filterMonth || filterDate) && (
+            <div className="md:col-span-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterYear('');
+                  setFilterMonth('');
+                  setFilterDate('');
+                  setCurrentPage(1);
+                }}
+                className="w-full px-3 py-2 sm:py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium transition-colors"
+              >
+                Clear
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Fees Table */}
@@ -834,6 +971,7 @@ const ShowFees = () => {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amount</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">due Date</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment Date & Time</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
@@ -920,6 +1058,19 @@ const ShowFees = () => {
                         } catch (error) {
                           return 'N/A';
                         }
+                      })()}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                      {(() => {
+                        const latestPay = getLatestPaymentDate(studentData.fees);
+                        const formatted = formatDateTime(latestPay);
+                        if (!formatted) return <span className="text-gray-400">N/A</span>;
+                        return (
+                          <div>
+                            <div className="font-medium text-gray-800">{formatted.date}</div>
+                            <div className="text-xs text-gray-500">{formatted.time}</div>
+                          </div>
+                        );
                       })()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
