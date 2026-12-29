@@ -104,9 +104,19 @@ const ShowFees = () => {
             status: feeStatus,
             description: String(row['Description'] || row['description'] || '')
           });
-          const createdId = res?.data?.data?._id || res?.data?._id || res?._id || res?.id;
-          if (feeStatus === 'paid' && createdId) {
-            await feeAPI.payFee(createdId, { paymentMethod: 'Cash', paidAmount: amount });
+          let createdId = res?.data?.data?._id || res?.data?._id || res?._id || res?.id;
+          if (feeStatus === 'paid') {
+            if (!createdId) {
+              const allRes = await feeAPI.getAll();
+              const list = allRes?.data?.data || allRes?.data || [];
+              const latest = list.find(
+                (f) => String(f.studentId?._id || f.studentId) === String(matchedStudent._id) && f.status !== 'paid'
+              );
+              createdId = latest?._id;
+            }
+            if (createdId) {
+              await feeAPI.payFee(createdId, { paymentMethod: 'Cash', paidAmount: amount });
+            }
           }
           successCount++;
         } catch {
