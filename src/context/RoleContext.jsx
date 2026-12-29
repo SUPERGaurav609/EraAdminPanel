@@ -76,7 +76,7 @@ export const RoleProvider = ({ children }) => {
 
   const fetchUserData = async (token) => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'https://erabackend.onrender.com/api'}/auth/me`, {
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/auth/me`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }
