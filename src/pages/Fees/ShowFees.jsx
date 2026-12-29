@@ -7,7 +7,7 @@ import { PrintFeeListButton, PrintPageButton } from '../../components/PrintButto
 import Swal from 'sweetalert2';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
-import { HiPrinter, HiEye, HiRefresh, HiPlus, HiDocumentText, HiBell, HiPhone } from 'react-icons/hi';
+import { HiPrinter, HiEye, HiRefresh, HiPlus, HiDocumentText, HiBell, HiPhone, HiUpload, HiDownload } from 'react-icons/hi';
 import { FaRupeeSign } from 'react-icons/fa';
 import { MdCheckCircle, MdError } from 'react-icons/md';
 
@@ -23,6 +23,95 @@ const ShowFees = () => {
   const [selectedFeeDetails, setSelectedFeeDetails] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [importing, setImporting] = useState(false);
+
+  const handleDownloadTemplate = () => {
+    const templateData = [
+      {
+        'Student Name': 'Rahul Sharma',
+        'Roll Number': 'ERA001',
+        'Fee Type': 'Tuition Fee',
+        'Amount': 25000,
+        'Due Date (YYYY-MM-DD)': '2026-12-31',
+        'Status': 'pending',
+        'Description': 'Semester 1 Tuition Fee'
+      }
+    ];
+    const ws = XLSX.utils.json_to_sheet(templateData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Fee Template');
+    XLSX.writeFile(wb, 'Fee_Import_Template.xlsx');
+    toast.success('Template downloaded!');
+  };
+
+  const handleImportExcel = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    try {
+      setImporting(true);
+      const data = await file.arrayBuffer();
+      const workbook = XLSX.read(data);
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet);
+
+      if (!rows.length) {
+        toast.error('Excel file is empty!');
+        return;
+      }
+
+      let successCount = 0;
+      let failCount = 0;
+
+      for (const row of rows) {
+        const roll = String(row['Roll Number'] || row['rollNumber'] || '').trim().toLowerCase();
+        const name = String(row['Student Name'] || row['studentName'] || '').trim().toLowerCase();
+        const matchedStudent = students.find(
+          (s) =>
+            (roll && String(s.rollNumber || '').trim().toLowerCase() === roll) ||
+            (name && String(s.name || '').trim().toLowerCase() === name)
+        );
+
+        if (!matchedStudent) {
+          failCount++;
+          continue;
+        }
+
+        const amount = Number(row['Amount'] || row['amount'] || 0);
+        if (!amount || amount <= 0) {
+          failCount++;
+          continue;
+        }
+
+        try {
+          await feeAPI.create({
+            studentId: matchedStudent._id,
+            feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee'),
+            amount,
+            dueDate: row['Due Date (YYYY-MM-DD)'] || row['dueDate'] || new Date().toISOString().split('T')[0],
+            status: String(row['Status'] || row['status'] || 'pending').toLowerCase(),
+            description: String(row['Description'] || row['description'] || '')
+          });
+          successCount++;
+        } catch {
+          failCount++;
+        }
+      }
+
+      await fetchFees();
+      if (successCount > 0) {
+        toast.success(`Imported ${successCount} fee record(s)${failCount ? `, ${failCount} skipped` : ''}!`);
+      } else {
+        toast.error(`No records imported (${failCount} skipped — check Student Name / Roll Number).`);
+      }
+    } catch (err) {
+      console.error('Excel import error:', err);
+      toast.error('Failed to read Excel file.');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
@@ -383,6 +472,24 @@ const ShowFees = () => {
             <HiDocumentText className="w-4 h-4 sm:w-5 sm:h-5" />
             <span>Download Excel</span>
           </button>
+          <button
+            onClick={handleDownloadTemplate}
+            className="bg-teal-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-teal-600 transition-colors flex items-center justify-center space-x-2 text-sm sm:text-base"
+          >
+            <HiDownload className="w-4 h-4 sm:w-5 sm:h-5" />
+            <span>Template</span>
+          </button>
+          <label className="bg-indigo-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-indigo-600 transition-colors flex items-center justify-center space-x-2 text-sm sm:text-base cursor-pointer">
+            <HiUpload className="w-4 h-4 sm:w-5 sm:h-5" />
+            <span>{importing ? 'Importing...' : 'Import Excel'}</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleImportExcel}
+              disabled={importing}
+              className="hidden"
+            />
+          </label>
           <button
             onClick={() => {
               fetchFees();
