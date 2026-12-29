@@ -18,7 +18,7 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     // Determine backend socket url from environment or default to localhost:5000
-    const apiUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+    const apiUrl = import.meta.env.VITE_API_BASE_URL || 'https://erabackend.onrender.com/api';
     const socketUrl = apiUrl.replace(/\/api\/?$/, '');
 
     const newSocket = io(socketUrl, {

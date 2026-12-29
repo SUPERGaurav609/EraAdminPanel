@@ -20,7 +20,7 @@ const FeeManage = () => {
 
   const fetchStudents = async () => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'}/students`);
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'https://erabackend.onrender.com/api'}/students`);
       const data = await response.json();
       setStudents(data);
     } catch (error) {
@@ -30,7 +30,7 @@ const FeeManage = () => {
 
   const fetchFees = async () => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'}/fees`);
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'https://erabackend.onrender.com/api'}/fees`);
       const data = await response.json();
       setFees(data);
     } catch (error) {
@@ -41,7 +41,7 @@ const FeeManage = () => {
   const handleAddFee = async (e) => {
     e.preventDefault();
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'}/fees`, {
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'https://erabackend.onrender.com/api'}/fees`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...feeData, studentId: selectedStudent })
