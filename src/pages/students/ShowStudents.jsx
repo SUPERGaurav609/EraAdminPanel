@@ -265,6 +265,7 @@ const ShowStudents = () => {
         'Department': getDepartmentName(student.department),
         'Phone': student.phone || '',
         'Email': student.email || '',
+        'Year': student.year || '',
         'Address': student.address || '',
         'Date of Birth': student.dateOfBirth ? new Date(student.dateOfBirth).toISOString().split('T')[0] : '',
         'Parent Name': student.parentName || '',
@@ -483,12 +484,23 @@ const ShowStudents = () => {
                 {
                   'Name': 'Rahul Sharma',
                   'Roll Number': 'ERA001',
-                  'Email': 'rahul@example.com',
+                  'Department': 'BCA',
                   'Phone': '9876543210',
-                  'Department': 'Computer Science',
-                  'Course': 'B.Tech',
+                  'Email': 'rahul@example.com',
                   'Year': '1st Year',
-                  'Semester': '1st Semester'
+                  'Date of Birth': '2004-05-15',
+                  'Address': 'Lucknow, UP',
+                  'Parent Name': 'Suresh Sharma',
+                  'Parent Phone': '9876543211',
+                  'Admission Date': '2026-07-01',
+                  'Fee Type': 'Total Fee',
+                  'Tuition Fee': 30000,
+                  'Hostel Fee': 0,
+                  'Security Fee': 0,
+                  'Miscellaneous Fee': 0,
+                  'AC Charge': 0,
+                  'Total Fee': 30000,
+                  'Paid Fee': 0
                 }
               ];
               const ws = XLSX.utils.json_to_sheet(templateData);

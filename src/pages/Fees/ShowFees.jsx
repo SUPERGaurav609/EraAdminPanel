@@ -30,11 +30,17 @@ const ShowFees = () => {
       {
         'Student Name': 'Rahul Sharma',
         'Roll Number': 'ERA001',
+        'Phone': '9876543210',
+        'Total Fee': 30000,
         'Fee Type': 'Tuition Fee',
+        'Description/Remark': 'Semester 1 Tuition Fee',
         'Amount': 25000,
-        'Due Date (YYYY-MM-DD)': '2026-12-31',
+        'Paid Amount': 25000,
+        'balance Amount': 0,
         'Status': 'paid',
-        'Description': 'Semester 1 Tuition Fee'
+        'Due Date': '2026-12-31',
+        'Paid Date': '2026-07-01',
+        'Payment Method': 'Cash'
       }
     ];
     const ws = XLSX.utils.json_to_sheet(templateData);
@@ -84,25 +90,29 @@ const ShowFees = () => {
           continue;
         }
 
-        const rawDue = row['Due Date (YYYY-MM-DD)'] || row['dueDate'];
+        const rawDue = row['Due Date'] || row['Due Date (YYYY-MM-DD)'] || row['dueDate'];
         let dueDate = new Date().toISOString().split('T')[0];
         if (typeof rawDue === 'number') {
           const excelEpoch = new Date(Date.UTC(1899, 11, 30));
           dueDate = new Date(excelEpoch.getTime() + rawDue * 86400000).toISOString().split('T')[0];
-        } else if (rawDue) {
+        } else if (rawDue && String(rawDue) !== 'N/A') {
           dueDate = String(rawDue);
         }
 
         const feeStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase() || 'paid';
+        const paidAmt = Number(row['Paid Amount'] || row['paidAmount'] || (feeStatus === 'paid' ? amount : 0));
+        const payMethod = String(row['Payment Method'] || row['paymentMethod'] || 'Cash');
+        const desc = String(row['Description/Remark'] || row['Description'] || row['description'] || '');
+
         try {
           const res = await feeAPI.create({
             studentId: matchedStudent._id,
             feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee'),
             amount,
-            paidAmount: feeStatus === 'paid' ? amount : 0,
+            paidAmount: feeStatus === 'paid' ? paidAmt : 0,
             dueDate,
             status: feeStatus,
-            description: String(row['Description'] || row['description'] || '')
+            description: desc
           });
           let createdId = res?.data?.data?._id || res?.data?._id || res?._id || res?.id;
           if (feeStatus === 'paid') {
@@ -115,7 +125,7 @@ const ShowFees = () => {
               createdId = latest?._id;
             }
             if (createdId) {
-              await feeAPI.payFee(createdId, { paymentMethod: 'Cash', paidAmount: amount });
+              await feeAPI.payFee(createdId, { paymentMethod: payMethod !== 'N/A' ? payMethod : 'Cash', paidAmount: paidAmt });
             }
           }
           successCount++;
@@ -202,54 +212,94 @@ const ShowFees = () => {
     }
   };
 
+  // Build student-level summaries across all students and their fee records
+  const allStudentSummaries = React.useMemo(() => {
+    const feesByStudent = {};
+    if (Array.isArray(fees)) {
+      fees.forEach(fee => {
+        const sid = String(fee?.studentId?._id || fee?.studentId || '');
+        if (!sid) return;
+        if (!feesByStudent[sid]) feesByStudent[sid] = [];
+        feesByStudent[sid].push(fee);
+      });
+    }
+
+    const summaries = [];
+    const seenIds = new Set();
+
+    if (Array.isArray(students)) {
+      students.forEach(student => {
+        if (!student || !student._id) return;
+        const sid = String(student._id);
+        seenIds.add(sid);
+
+        const studentFees = feesByStudent[sid] || [];
+        const componentTotal = (
+          (student.tuitionFee || 0) +
+          (student.hostelFee || 0) +
+          (student.securityFee || 0) +
+          (student.acCharge || 0) +
+          (student.miscellaneousFee || 0)
+        );
+        const totalFee = componentTotal > 0 ? componentTotal : (student.totalFee || 0);
+        const paidAmount = studentFees
+          .filter(f => f.status === 'paid' || f.status === 'Paid' || f.status === 'PAID')
+          .reduce((sum, f) => sum + Number(f.paidAmount || f.amount || 0), 0);
+        const balanceAmount = Math.max(0, totalFee - paidAmount);
+        const hasOverdue = studentFees.some(f => f.status === 'overdue' || f.status === 'Overdue' || f.status === 'OVERDUE');
+
+        const studentStatus = balanceAmount <= 0
+          ? 'paid'
+          : paidAmount > 0
+            ? 'partial'
+            : hasOverdue
+              ? 'overdue'
+              : 'pending';
+
+        summaries.push({
+          student,
+          fees: studentFees,
+          totalAmount: totalFee,
+          paidAmount,
+          balanceAmount,
+          studentStatus
+        });
+      });
+    }
+
+    return summaries;
+  }, [students, fees]);
+
+  const statusCounts = React.useMemo(() => ({
+    all: allStudentSummaries.length,
+    paid: allStudentSummaries.filter(s => s.studentStatus === 'paid').length,
+    partial: allStudentSummaries.filter(s => s.studentStatus === 'partial').length,
+    pending: allStudentSummaries.filter(s => s.studentStatus === 'pending').length,
+    overdue: allStudentSummaries.filter(s => s.studentStatus === 'overdue').length
+  }), [allStudentSummaries]);
+
+  const uniqueStudents = allStudentSummaries.filter(item => {
+    const matchesStatus = filterStatus === 'all' || item.studentStatus === filterStatus;
+    if (!matchesStatus) return false;
+
+    if (!searchTerm.trim()) return true;
+    const q = searchTerm.toLowerCase();
+    return (item.student?.name || '').toLowerCase().includes(q) ||
+      (item.student?.rollNumber || '').toLowerCase().includes(q) ||
+      item.fees.some(f => (f?.feeType || '').toLowerCase().includes(q));
+  });
+
   const filteredFees = Array.isArray(fees) ? fees.filter(fee => {
-    const studentName = fee?.studentId?.name || 'Unknown Student';
-    const matchesSearch = studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (fee?.feeType || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const sid = String(fee?.studentId?._id || fee?.studentId || '');
+    const summary = allStudentSummaries.find(s => String(s.student._id) === sid);
+    const matchesStatus = filterStatus === 'all' || (summary && summary.studentStatus === filterStatus);
+    if (!matchesStatus) return false;
 
-    let matchesFilter = false;
-    if (filterStatus === 'all') {
-      matchesFilter = true;
-    } else if (filterStatus === 'paid') {
-      matchesFilter = fee?.status === 'paid' || fee?.status === 'Paid' || fee?.status === 'PAID';
-    } else if (filterStatus === 'partial') {
-      // Pending includes all non-paid statuses and partial payments
-      matchesFilter = !(fee?.status === 'paid' || fee?.status === 'Paid' || fee?.status === 'PAID') || 
-                     fee?.status === 'partial' || fee?.status === 'Partial' || fee?.status === 'PARTIAL';
-    } else if (filterStatus === 'overdue') {
-      matchesFilter = fee?.status === 'overdue' || fee?.status === 'Overdue' || fee?.status === 'OVERDUE';
-    }
-
-    return matchesSearch && matchesFilter;
+    if (!searchTerm.trim()) return true;
+    const q = searchTerm.toLowerCase();
+    return (fee?.studentId?.name || summary?.student?.name || '').toLowerCase().includes(q) ||
+      (fee?.feeType || '').toLowerCase().includes(q);
   }) : [];
-
-  // Group fees by student to show unique students
-  const groupedStudents = filteredFees.reduce((acc, fee) => {
-    const studentId = fee?.studentId?._id || fee?.studentId;
-    const studentData = fee?.studentId;
-
-    // Skip if no valid student ID or student data
-    if (!studentId || !studentData) return acc;
-
-    if (!acc[studentId]) {
-      acc[studentId] = {
-        student: studentData,
-        fees: [],
-        totalAmount: 0,
-        paidAmount: 0,
-        balanceAmount: 0
-      };
-    }
-    acc[studentId].fees.push(fee);
-    acc[studentId].totalAmount += fee.amount || 0;
-    acc[studentId].paidAmount += (fee.status === 'paid' ? (fee.paidAmount || fee.amount || 0) : 0);
-    acc[studentId].balanceAmount += (fee.status === 'paid' ? 0 : (fee.amount || 0));
-    return acc;
-  }, {});
-
-  const uniqueStudents = Object.values(groupedStudents).filter(studentData =>
-    studentData && studentData.student && studentData.student._id
-  );
 
   const handleShowAllRecords = () => {
     setSelectedFeeDetails(fees);
@@ -448,47 +498,146 @@ const ShowFees = () => {
         </div>
         <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 w-full sm:w-auto">
           <button
-            onClick={() => {
-              if (filteredFees.length === 0) {
-                toast.error('No data to download');
-                return;
-              }
+            onClick={async () => {
+              const loadingToast = toast.loading('Fetching latest fee data...');
+              try {
+                const [feesRes, studentsRes] = await Promise.all([
+                  feeAPI.getAll(),
+                  studentAPI.getFeeOptions()
+                ]);
+                const freshFees = Array.isArray(feesRes.data.data || feesRes.data) ? (feesRes.data.data || feesRes.data) : [];
+                const freshStudents = Array.isArray(studentsRes.data.data || studentsRes.data) ? (studentsRes.data.data || studentsRes.data) : [];
+                setFees(freshFees);
+                setStudents(freshStudents);
 
-              const excelData = filteredFees.map(fee => {
-                const student = students.find(s => s._id === fee.studentId?._id);
-                const totalFee = student ? (
-                  (student.tuitionFee || 0) +
-                  (student.hostelFee || 0) +
-                  (student.securityFee || 0) +
-                  (student.acCharge || 0) +
-                  (student.miscellaneousFee || 0)
-                ) : 0;
+                const currentFiltered = freshFees.filter(fee => {
+                  const studentName = fee?.studentId?.name || 'Unknown Student';
+                  const matchesSearch = studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                    (fee?.feeType || '').toLowerCase().includes(searchTerm.toLowerCase());
 
-                return {
-                  'Student Name': fee.studentId?.name || 'Unknown',
-                  'Roll Number': fee.studentId?.rollNumber || 'N/A',
-                  'Phone': fee.studentId?.phone || 'N/A',
-                  'Total Fee': totalFee,
-                  'Fee Type': fee.feeType || 'N/A',
-                  'Description/Remark': fee.description || 'No description',
-                  'Amount': fee.amount || 0,
-                  'Paid Amount': fee.paidAmount || 0,
-                  'balance Amount': (fee.amount || 0) - (fee.paidAmount || 0),
-                  'Status': fee.status || 'Pending',
-                  'Due Date': formatDate(fee.dueDate),
-                  'Paid Date': formatDate(fee.paidDate),
-                  'Payment Method': fee.paymentMethod || 'N/A'
+                  let matchesFilter = false;
+                  if (filterStatus === 'all') {
+                    matchesFilter = true;
+                  } else if (filterStatus === 'paid') {
+                    matchesFilter = fee?.status === 'paid' || fee?.status === 'Paid' || fee?.status === 'PAID';
+                  } else if (filterStatus === 'partial') {
+                    matchesFilter = !(fee?.status === 'paid' || fee?.status === 'Paid' || fee?.status === 'PAID') ||
+                      fee?.status === 'partial' || fee?.status === 'Partial' || fee?.status === 'PARTIAL';
+                  } else if (filterStatus === 'overdue') {
+                    matchesFilter = fee?.status === 'overdue' || fee?.status === 'Overdue' || fee?.status === 'OVERDUE';
+                  }
+                  return matchesSearch && matchesFilter;
+                });
+
+                if (currentFiltered.length === 0 && (filterStatus !== 'all' && filterStatus !== 'partial')) {
+                  toast.dismiss(loadingToast);
+                  toast.error('No data to download');
+                  return;
                 }
-              });
 
-              const ws = XLSX.utils.json_to_sheet(excelData);
-              const wb = XLSX.utils.book_new();
-              XLSX.utils.book_append_sheet(wb, ws, 'All Fees Data');
+                // Pre-calculate total paid per student across all paid fee records
+                const studentPaidMap = {};
+                const studentHasFeeMap = {};
+                freshFees.forEach(f => {
+                  const sid = String(f.studentId?._id || f.studentId || '');
+                  if (!sid) return;
+                  studentHasFeeMap[sid] = true;
+                  const isPaid = f.status === 'paid' || f.status === 'Paid' || f.status === 'PAID';
+                  if (isPaid) {
+                    studentPaidMap[sid] = (studentPaidMap[sid] || 0) + Number(f.paidAmount || f.amount || 0);
+                  }
+                });
 
-              const fileName = `All_Fees_Data_${new Date().toLocaleDateString('en-IN').replace(/\//g, '-')}.xlsx`;
-              XLSX.writeFile(wb, fileName);
+                const excelData = currentFiltered.map(fee => {
+                  const sid = String(fee.studentId?._id || fee.studentId || '');
+                  const student = freshStudents.find(s => String(s._id) === sid);
+                  const componentTotal = student ? (
+                    (student.tuitionFee || 0) +
+                    (student.hostelFee || 0) +
+                    (student.securityFee || 0) +
+                    (student.acCharge || 0) +
+                    (student.miscellaneousFee || 0)
+                  ) : 0;
+                  const totalFee = componentTotal > 0 ? componentTotal : (student?.totalFee || 0);
+                  const paidAmount = studentPaidMap[sid] || 0;
+                  const balanceAmount = Math.max(0, totalFee - paidAmount);
+                  const realStatus = balanceAmount <= 0
+                    ? 'Fully Paid'
+                    : paidAmount > 0
+                      ? 'Partial'
+                      : (fee.status === 'overdue' ? 'Overdue' : 'Pending');
 
-              toast.success('Excel file downloaded successfully!');
+                  return {
+                    'Student Name': fee.studentId?.name || student?.name || 'Unknown',
+                    'Roll Number': fee.studentId?.rollNumber || student?.rollNumber || 'N/A',
+                    'Phone': fee.studentId?.phone || student?.phone || 'N/A',
+                    'Total Fee': totalFee,
+                    'Fee Type': fee.feeType || 'N/A',
+                    'Description/Remark': fee.description || 'No description',
+                    'Amount': fee.amount || 0,
+                    'Paid Amount': paidAmount,
+                    'balance Amount': balanceAmount,
+                    'Status': realStatus,
+                    'Due Date': formatDate(fee.dueDate),
+                    'Paid Date': formatDate(fee.paidDate),
+                    'Payment Method': fee.paymentMethod || 'N/A'
+                  };
+                });
+
+                // Include students with 0 fee records when exporting All or Pending
+                if (filterStatus === 'all' || filterStatus === 'partial') {
+                  freshStudents.forEach(student => {
+                    const sid = String(student._id);
+                    if (studentHasFeeMap[sid]) return;
+                    const matchesSearch = (student.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                      (student.rollNumber || '').toLowerCase().includes(searchTerm.toLowerCase());
+                    if (!matchesSearch) return;
+
+                    const componentTotal = (
+                      (student.tuitionFee || 0) +
+                      (student.hostelFee || 0) +
+                      (student.securityFee || 0) +
+                      (student.acCharge || 0) +
+                      (student.miscellaneousFee || 0)
+                    );
+                    const totalFee = componentTotal > 0 ? componentTotal : (student.totalFee || 0);
+                    excelData.push({
+                      'Student Name': student.name || 'Unknown',
+                      'Roll Number': student.rollNumber || 'N/A',
+                      'Phone': student.phone || 'N/A',
+                      'Total Fee': totalFee,
+                      'Fee Type': 'Pending',
+                      'Description/Remark': 'No fee payment yet',
+                      'Amount': 0,
+                      'Paid Amount': 0,
+                      'balance Amount': totalFee,
+                      'Status': totalFee <= 0 ? 'Fully Paid' : 'Pending',
+                      'Due Date': 'N/A',
+                      'Paid Date': 'N/A',
+                      'Payment Method': 'N/A'
+                    });
+                  });
+                }
+
+                if (excelData.length === 0) {
+                  toast.dismiss(loadingToast);
+                  toast.error('No data to download');
+                  return;
+                }
+
+                const ws = XLSX.utils.json_to_sheet(excelData);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'All Fees Data');
+
+                const fileName = `All_Fees_Data_${new Date().toLocaleDateString('en-IN').replace(/\//g, '-')}.xlsx`;
+                XLSX.writeFile(wb, fileName);
+
+                toast.dismiss(loadingToast);
+                toast.success('Excel file downloaded successfully!');
+              } catch (err) {
+                toast.dismiss(loadingToast);
+                toast.error('Failed to export Excel');
+              }
             }}
             className="bg-green-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-green-600 transition-colors flex items-center justify-center space-x-2 text-sm sm:text-base"
           >
@@ -619,39 +768,43 @@ const ShowFees = () => {
           {/* all fee filter */}
 
           <button
-            onClick={() => setFilterStatus('all')}
+            onClick={() => { setFilterStatus('all'); setCurrentPage(1); }}
             className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${filterStatus === 'all' ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
           >
-            All ({fees.length})
+            All ({statusCounts.all})
           </button>
 
-          {/* paid filter */}
-
           <button
-            onClick={() => setFilterStatus('paid')}
+            onClick={() => { setFilterStatus('paid'); setCurrentPage(1); }}
             className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${filterStatus === 'paid' ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
           >
-            Paid ({fees.filter(f => f.status === 'paid').length})
+            Paid ({statusCounts.paid})
           </button>
 
-          {/* partial filter */}
-
           <button
-            onClick={() => setFilterStatus('partial')}
+            onClick={() => { setFilterStatus('partial'); setCurrentPage(1); }}
             className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${filterStatus === 'partial' ? 'bg-yellow-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
           >
-            Pending ({fees.filter(f => !(f.status === 'paid' || f.status === 'Paid' || f.status === 'PAID')).length})
+            Partial ({statusCounts.partial})
           </button>
 
           <button
-            onClick={() => setFilterStatus('overdue')}
+            onClick={() => { setFilterStatus('pending'); setCurrentPage(1); }}
+            className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${filterStatus === 'pending' ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+          >
+            Pending ({statusCounts.pending})
+          </button>
+
+          <button
+            onClick={() => { setFilterStatus('overdue'); setCurrentPage(1); }}
             className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${filterStatus === 'overdue' ? 'bg-red-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
           >
-            overdue ({fees.filter(f => f.status === 'overdue').length})
+            Overdue ({statusCounts.overdue})
           </button>
         </div>
       </div>

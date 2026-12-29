@@ -28,6 +28,7 @@ const AddStudent = () => {
     department: '',
     phone: '',
     email: '',
+    year: '',
     address: '',
     dateOfBirth: '',
     parentName: '',
@@ -89,6 +90,7 @@ const AddStudent = () => {
         department: formData.department, // Send department ID
         phone: formData.phone,
         email: formData.email || '',
+        year: formData.year || '',
         address: formData.address || '',
         dateOfBirth: formData.dateOfBirth,
         parentName: formData.parentName,
@@ -185,7 +187,7 @@ const AddStudent = () => {
 
               <div>
                 <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-2">
-                  Department *
+                  Department/Course*
                 </label>
                 <select
                   name="department"
@@ -230,6 +232,20 @@ const AddStudent = () => {
                   onChange={handleChange}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   placeholder="Enter email address"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Year
+                </label>
+                <input
+                  type="text"
+                  name="year"
+                  value={formData.year}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  placeholder="Enter year (e.g. 1st Year, 2026)"
                 />
               </div>
             </div>
