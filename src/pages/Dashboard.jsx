@@ -31,7 +31,6 @@ const Dashboard = () => {
     totalAmountCollected: 0,
     pendingAmount: 0,
     totalDepartments: 0,
-    totalSpecialities: 0,
     totalEmployees: 0,
     totalEmployeeLogs: 0
   });
@@ -68,7 +67,6 @@ const Dashboard = () => {
         totalAmountCollected: data.totalAmountCollected || 0,
         pendingAmount: data.pendingAmount || 0,
         totalDepartments: data.totalDepartments || 0,
-        totalSpecialities: data.totalSpecialities || 0,
         totalEmployees: data.totalEmployees || 0,
         totalEmployeeLogs: data.totalEmployeeLogs || 0
       });
@@ -312,16 +310,6 @@ const Dashboard = () => {
       icon: <HiOfficeBuilding className="w-6 h-6 text-[#081C4C]" />,
       iconBg: 'bg-[#E6F5FC]',
       valueColor: 'text-[#081C4C]',
-      visible: isSuperAdmin
-    },
-    {
-      title: 'Specialities',
-      value: stats.totalSpecialities,
-      subtitle: 'Manage specialities & seats',
-      to: '/settings/add-speciality',
-      icon: <HiAcademicCap className="w-6 h-6 text-[#009CE5]" />,
-      iconBg: 'bg-[#E6F5FC]',
-      valueColor: 'text-[#009CE5]',
       visible: isSuperAdmin
     },
     {

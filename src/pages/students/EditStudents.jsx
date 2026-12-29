@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { studentAPI, departmentAPI, specialityAPI } from '../../utils/api';
+import { studentAPI, departmentAPI } from '../../utils/api';
 import toast from 'react-hot-toast';
 import Loader from '../../components/Loader';
 import { HiArrowLeft, HiCheck } from 'react-icons/hi';
@@ -52,14 +52,11 @@ const EditStudent = () => {
   };
   
   const [departments, setDepartments] = useState([]);
-  const [specialities, setSpecialities] = useState([]);
-  const [filteredSpecialities, setFilteredSpecialities] = useState([]);
   
   const [formData, setFormData] = useState({
     name: '',
     rollNumber: '',
     department: '',
-    speciality: '',
     phone: '',
     email: '',
     address: '',
@@ -78,23 +75,10 @@ const EditStudent = () => {
 
   useEffect(() => {
     fetchDepartments();
-    fetchSpecialities();
     if (id) {
       loadStudentData();
     }
   }, [id]);
-
-  // Filter specialities when department or specialities change
-  useEffect(() => {
-    if (formData.department && specialities.length > 0) {
-      const filtered = specialities.filter(s => 
-        s.department && (s.department._id === formData.department || s.department === formData.department)
-      );
-      setFilteredSpecialities(filtered);
-    } else {
-      setFilteredSpecialities([]);
-    }
-  }, [formData.department, specialities]);
 
   const fetchDepartments = async () => {
     try {
@@ -102,15 +86,6 @@ const EditStudent = () => {
       setDepartments(response.data.data || []);
     } catch (error) {
       // console.error('Error fetching departments:', error);
-    }
-  };
-
-  const fetchSpecialities = async () => {
-    try {
-      const response = await specialityAPI.getAll();
-      setSpecialities(response.data.data || []);
-    } catch (error) {
-      // console.error('Error fetching specialities:', error);
     }
   };
 
@@ -134,7 +109,6 @@ const EditStudent = () => {
         name: student.name || '',
         rollNumber: student.rollNumber || '',
         department: student.department?._id || student.department || '',
-        speciality: student.speciality?._id || student.speciality || '',
         phone: student.phone || '',
         email: student.email || '',
         address: student.address || '',
@@ -180,18 +154,6 @@ const EditStudent = () => {
       newFormData.totalFee = (tuition + hostel + security + miscellaneous + ac).toString();
     }
     
-    // Filter specialities when department changes
-    if (e.target.name === 'department') {
-      const selectedDept = departments.find(d => d._id === e.target.value);
-      if (selectedDept) {
-        const filtered = specialities.filter(s => s.department._id === selectedDept._id);
-        setFilteredSpecialities(filtered);
-      } else {
-        setFilteredSpecialities([]);
-      }
-      newFormData.speciality = ''; // Reset speciality when department changes
-    }
-    
     setFormData(newFormData);
   };
 
@@ -212,7 +174,6 @@ const EditStudent = () => {
         name: formData.name,
         rollNumber: formData.rollNumber,
         department: formData.department, // Send department ID
-        speciality: formData.speciality, // Send speciality ID
         phone: formData.phone,
         email: formData.email,
         address: formData.address,
@@ -399,28 +360,6 @@ const EditStudent = () => {
                 </select>
               </div>
 
-              {formData.department && (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Speciality *
-                  </label>
-                  <select
-                    name="speciality"
-                    value={formData.speciality}
-                    onChange={handleChange}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    required
-                  >
-                    <option value="">Select Speciality</option>
-                    {filteredSpecialities.map(spec => (
-                      <option key={spec._id} value={spec._id}>
-                        {spec.name} ({spec.totalSeats} seats)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Phone Number *
@@ -550,6 +489,7 @@ const EditStudent = () => {
                   required
                 >
                   <option value="">Select fee type</option>
+                  <option value="Total Fee">Total Fee</option>
                   <option value="Lump Sum">Lump Sum</option>
                   <option value="Instalment">Instalment</option>
                 </select>

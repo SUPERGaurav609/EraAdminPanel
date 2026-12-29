@@ -402,10 +402,6 @@ const StudentFeeDetails = () => {
                 <span className="text-xs sm:text-sm text-gray-500">Department</span>
                 <p className="font-medium text-gray-900 text-sm sm:text-base">{(student.department && typeof student.department === 'object' ? student.department.name : student.department) || student.class || 'N/A'}</p>
               </div>
-              <div>
-                <span className="text-xs sm:text-sm text-gray-500">Speciality</span>
-                <p className="font-medium text-gray-900 text-sm sm:text-base">{(student.section && typeof student.section === 'object' ? student.section.name : student.section) || (student.speciality && typeof student.speciality === 'object' ? student.speciality.name : student.speciality) || 'N/A'}</p>
-              </div>
             </div>
           ) : (
             <div className="text-center py-4">

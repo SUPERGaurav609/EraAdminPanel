@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import toast from 'react-hot-toast';
-import { studentAPI, feeAPI, departmentAPI, specialityAPI } from '../../utils/api';
+import { studentAPI, feeAPI, departmentAPI } from '../../utils/api';
 import { useRole } from '../../context/RoleContext';
 import Loader from '../../components/Loader';
 import Pagination from '../../components/Pagination';
@@ -57,7 +57,6 @@ const ShowStudents = () => {
   const [students, setStudents] = useState([]);
   const [fees, setFees] = useState([]);
   const [departments, setDepartments] = useState([]);
-  const [specialities, setSpecialities] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -108,22 +107,19 @@ const ShowStudents = () => {
     try {
       setLoading(true);
 
-      // Always fetch students, departments, and specialities
+      // Always fetch students and departments
       const promises = [
         studentAPI.getAll(),
-        departmentAPI.getAll(),
-        specialityAPI.getAll()
+        departmentAPI.getAll()
       ];
 
       const responses = await Promise.all(promises);
 
       const studentsData = responses[0].data.data || responses[0].data || [];
       const departmentsData = responses[1].data.data || responses[1].data || [];
-      const specialitiesData = responses[2].data.data || responses[2].data || [];
 
       setStudents(Array.isArray(studentsData) ? studentsData : []);
       setDepartments(Array.isArray(departmentsData) ? departmentsData : []);
-      setSpecialities(Array.isArray(specialitiesData) ? specialitiesData : []);
 
       // Try to fetch fees separately and handle errors gracefully
       if (isSuperAdmin() || hasPermission('studentManagement') || hasPermission('feeManagement')) {
@@ -145,7 +141,6 @@ const ShowStudents = () => {
       setStudents([]);
       setFees([]);
       setDepartments([]);
-      setSpecialities([]);
       setError('');
     } finally {
       setLoading(false);
@@ -157,14 +152,6 @@ const ShowStudents = () => {
       return department.name;
     }
     return departments.find(d => d._id === department)?.name || 'N/A';
-  };
-
-  const getSpecialityName = (speciality) => {
-    if (!speciality) return 'Not Selected';
-    if (typeof speciality === 'object' && speciality?.name) {
-      return speciality.name;
-    }
-    return specialities.find(s => s._id === speciality)?.name || 'N/A';
   };
 
   const calculateFeeStatus = (student) => {
@@ -197,12 +184,10 @@ const ShowStudents = () => {
     }
 
     const departmentName = getDepartmentName(student.department);
-    const specialityName = getSpecialityName(student.speciality);
 
     const matchesSearch = student?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       student?.rollNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      departmentName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      specialityName?.toLowerCase().includes(searchTerm.toLowerCase());
+      departmentName?.toLowerCase().includes(searchTerm.toLowerCase());
 
     if (statusFilter === 'All') return matchesSearch;
 
@@ -278,7 +263,6 @@ const ShowStudents = () => {
         'Name': student.name || '',
         'Roll Number': student.rollNumber || '',
         'Department': getDepartmentName(student.department),
-        'Speciality': getSpecialityName(student.speciality),
         'Phone': student.phone || '',
         'Email': student.email || '',
         'Address': student.address || '',
@@ -286,7 +270,6 @@ const ShowStudents = () => {
         'Parent Name': student.parentName || '',
         'Parent Phone': student.parentPhone || '',
         'Admission Date': student.admissionDate ? new Date(student.admissionDate).toISOString().split('T')[0] : '',
-        'Section': student.section || '',
         'Fee Type': student.feeType || 'Annual',
         'Tuition Fee': student.tuitionFee || 0,
         'Hostel Fee': student.hostelFee || 0,
@@ -503,7 +486,6 @@ const ShowStudents = () => {
                   'Email': 'rahul@example.com',
                   'Phone': '9876543210',
                   'Department': 'Computer Science',
-                  'Speciality': 'General',
                   'Course': 'B.Tech',
                   'Year': '1st Year',
                   'Semester': '1st Semester'
@@ -830,9 +812,6 @@ const ShowStudents = () => {
                             <div className="text-sm font-semibold text-gray-700">
                               Department: {getDepartmentName(student.department)}
                             </div>
-                            <div className="text-sm text-gray-600 font-extra-semibold">
-                              Speciality: {getSpecialityName(student.speciality)}
-                            </div>
                             <div className="text-sm text-gray-500">
                               DOB: {formatDate(student.dateOfBirth)}
                             </div>
@@ -942,10 +921,6 @@ const ShowStudents = () => {
                     <div>
                       <span className="text-gray-500">Department:</span>
                       <div className="font-medium text-gray-700">{getDepartmentName(student.department)}</div>
-                    </div>
-                    <div>
-                      <span className="text-gray-500">Speciality:</span>
-                      <div className="font-medium text-gray-700">{getSpecialityName(student.speciality)}</div>
                     </div>
                     <div>
                       <span className="text-gray-500">Phone:</span>

@@ -26,7 +26,6 @@ const UpcomingFees = () => {
   const [activeTab, setActiveTab] = useState('dues');
   const [timePeriod, setTimePeriod] = useState('all');
   const [selectedDepartment, setSelectedDepartment] = useState('all');
-  const [selectedSpeciality, setSelectedSpeciality] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [loading, setLoading] = useState(true);
@@ -124,29 +123,16 @@ const UpcomingFees = () => {
     return Array.from(set).sort();
   }, [allStudents]);
 
-  const specialityOptions = useMemo(() => {
-    const set = new Set();
-    allStudents.forEach((s) => {
-      const dept = typeof s.department === 'object' ? s.department?.name : s.department;
-      if (selectedDepartment !== 'all' && dept !== selectedDepartment) return;
-      const spec = typeof s.speciality === 'object' ? s.speciality?.name : s.speciality;
-      if (spec) set.add(spec);
-    });
-    return Array.from(set).sort();
-  }, [allStudents, selectedDepartment]);
-
   const reportMetrics = useMemo(() => {
     const range = getDateRange();
 
-    const matchesDeptSpec = (s) => {
+    const matchesDept = (s) => {
       const dept = typeof s.department === 'object' ? s.department?.name : s.department;
-      const spec = typeof s.speciality === 'object' ? s.speciality?.name : s.speciality;
       if (selectedDepartment !== 'all' && dept !== selectedDepartment) return false;
-      if (selectedSpeciality !== 'all' && spec !== selectedSpeciality) return false;
       return true;
     };
 
-    const deptSpecStudents = allStudents.filter(matchesDeptSpec);
+    const deptSpecStudents = allStudents.filter(matchesDept);
     const allowedStudentIds = new Set(deptSpecStudents.map((s) => String(s._id)));
 
     const filteredStudents = range
@@ -249,7 +235,7 @@ const UpcomingFees = () => {
       departments: Object.values(deptBreakdown).sort((a, b) => b.total - a.total),
       paymentMethods: Object.values(methodCounts).sort((a, b) => b.y - a.y)
     };
-  }, [allStudents, allFees, allEmployees, employeeLogs, timePeriod, selectedDepartment, selectedSpeciality]);
+  }, [allStudents, allFees, allEmployees, employeeLogs, timePeriod, selectedDepartment]);
 
   // Highcharts Options
   const feePieOptions = useMemo(() => ({
@@ -418,7 +404,6 @@ const UpcomingFees = () => {
               value={selectedDepartment}
               onChange={(e) => {
                 setSelectedDepartment(e.target.value);
-                setSelectedSpeciality('all');
                 setCurrentPage(1);
               }}
               className="bg-transparent text-white text-sm font-medium focus:outline-none cursor-pointer"
@@ -426,22 +411,6 @@ const UpcomingFees = () => {
               <option value="all" className="text-gray-900">All Departments</option>
               {departmentOptions.map((dept) => (
                 <option key={dept} value={dept} className="text-gray-900">{dept}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2 bg-white/15 backdrop-blur-sm px-3 py-2 rounded-xl border border-white/20">
-            <select
-              value={selectedSpeciality}
-              onChange={(e) => {
-                setSelectedSpeciality(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="bg-transparent text-white text-sm font-medium focus:outline-none cursor-pointer"
-            >
-              <option value="all" className="text-gray-900">All Specialities</option>
-              {specialityOptions.map((spec) => (
-                <option key={spec} value={spec} className="text-gray-900">{spec}</option>
               ))}
             </select>
           </div>

@@ -243,14 +243,14 @@ const Profile = () => {
             </form>
           )}
 
-          {/* Department & Specialities Section */}
+          {/* Department Section */}
           <div className="border-t border-gray-100 pt-5 space-y-4">
             <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider flex items-center gap-2">
               <HiOfficeBuilding className="text-indigo-600 w-4 h-4" />
-              Assigned Departments & Specialities
+              Assigned Departments
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               {/* Departments list */}
               <div className="p-4 bg-blue-50/50 rounded-xl border border-blue-100">
                 <div className="text-xs font-bold text-blue-900 mb-2 flex items-center gap-1.5">
@@ -268,27 +268,6 @@ const Profile = () => {
                 ) : (
                   <span className="text-xs text-gray-500 italic">
                     {profile?.role === 'super_admin' ? 'All Departments (Full Access)' : 'No specific department assigned'}
-                  </span>
-                )}
-              </div>
-
-              {/* Specialities list */}
-              <div className="p-4 bg-indigo-50/50 rounded-xl border border-indigo-100">
-                <div className="text-xs font-bold text-indigo-900 mb-2 flex items-center gap-1.5">
-                  <HiAcademicCap className="w-4 h-4 text-indigo-700" />
-                  Specialities:
-                </div>
-                {profile?.specialities && profile.specialities.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {profile.specialities.map((s) => (
-                      <span key={s._id || s.name} className="px-2.5 py-1 bg-white text-indigo-800 rounded-lg text-xs font-medium border border-indigo-200 shadow-sm">
-                        {s.name}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-xs text-gray-500 italic">
-                    {profile?.role === 'super_admin' ? 'All Specialities (Full Access)' : 'No specific speciality assigned'}
                   </span>
                 )}
               </div>

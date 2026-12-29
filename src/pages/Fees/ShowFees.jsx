@@ -275,8 +275,6 @@ const ShowFees = () => {
     const excelData = [{
       'Student Name': fee.studentId?.name || 'Unknown',
       'Roll Number': fee.studentId?.rollNumber || 'N/A',
-      // 'Department': fee.studentId?.department || 'N/A',
-      'Speciality': fee.studentId?.speciality || 'N/A',
       'Total Fee': totalFee,
       'Fee Type': fee.feeType || 'N/A',
       'Description': fee.description || 'No description',

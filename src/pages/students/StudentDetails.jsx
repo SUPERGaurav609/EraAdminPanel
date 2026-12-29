@@ -293,7 +293,7 @@ const StudentDetails = () => {
       `Receipt No: ${receiptNo}`,
       `Date: ${dateStr} | F.Y.: 2025-26`,
       `Student: ${student?.name || 'N/A'} (Roll: ${student?.rollNumber || 'N/A'})`,
-      `Course/Batch: ${student?.department?.name || student?.department || student?.class || student?.speciality?.name || 'BSc'}`,
+      `Course/Batch: ${student?.department?.name || student?.department || student?.class || 'BSc'}`,
       `Fee Type: ${fee.feeType || 'Tuition Fee'}`,
       `Paid Amount: INR ${amountPaid.toLocaleString('en-IN')}`,
       `Payment Mode: ${fee.paymentMethod || 'Cash'}`,
@@ -352,7 +352,7 @@ const StudentDetails = () => {
           <div class="student-info-lines">
             <div class="info-line">
               <div style="flex: 2;">Name: <span class="dotted-fill">${student?.name || '____________________'}</span></div>
-              <div style="flex: 1.2;">Dept/Course: <span class="dotted-fill">${student?.department?.name || student?.department || student?.class || student?.speciality?.name || 'BSc'}</span></div>
+              <div style="flex: 1.2;">Dept/Course: <span class="dotted-fill">${student?.department?.name || student?.department || student?.class || 'BSc'}</span></div>
               <div style="flex: 0.8; text-align: right;">Year: <span class="dotted-fill">${(typeof student?.section === 'object' ? student?.section?.name : student?.section) || student?.year || '1st Year'}</span></div>
             </div>
             <div class="info-line">
@@ -865,7 +865,7 @@ const StudentDetails = () => {
       `Receipt No: ${receiptNo}`,
       `Date: ${dateStr} | F.Y.: 2025-26`,
       `Student: ${student?.name || 'N/A'} (Roll: ${student?.rollNumber || 'N/A'})`,
-      `Batch: ${student?.department?.name || student?.department || student?.class || student?.speciality?.name || 'BSc'}`,
+      `Batch: ${student?.department?.name || student?.department || student?.class || 'BSc'}`,
       `Total Fee: INR ${(student?.totalFee || 0).toLocaleString('en-IN')}`,
       `Paid Amount: INR ${(student?.paidAmount || 0).toLocaleString('en-IN')}`,
       `Balance Due: INR ${(student?.balanceAmount || 0).toLocaleString('en-IN')}`,
@@ -926,7 +926,7 @@ const StudentDetails = () => {
           <div class="student-info-lines">
             <div class="info-line">
               <div style="flex: 2;">Name: <span class="dotted-fill">${student?.name || '____________________'}</span></div>
-              <div style="flex: 1.2;">Dept/Course: <span class="dotted-fill">${student?.department?.name || student?.department || student?.class || student?.speciality?.name || 'BSc'}</span></div>
+              <div style="flex: 1.2;">Dept/Course: <span class="dotted-fill">${student?.department?.name || student?.department || student?.class || 'BSc'}</span></div>
               <div style="flex: 0.8; text-align: right;">Year: <span class="dotted-fill">${(typeof student?.section === 'object' ? student?.section?.name : student?.section) || student?.year || '1st Year'}</span></div>
             </div>
             <div class="info-line">
@@ -1423,12 +1423,6 @@ const StudentDetails = () => {
               <p className="text-xs sm:text-sm text-gray-500">Department</p>
               <p className="font-medium text-gray-900 text-sm sm:text-base">{typeof student.class === 'object' ? student.class?.name : student.class || typeof student.department === 'object' ? student.department?.name : student.department || 'N/A'}</p>
             </div>
-            {(student.section || student.speciality) && (
-              <div>
-                <p className="text-xs sm:text-sm text-gray-500">Speciality</p>
-                <p className="font-medium text-gray-900 text-sm sm:text-base">{typeof student.section === 'object' ? student.section?.name : student.section || typeof student.speciality === 'object' ? student.speciality?.name : student.speciality}</p>
-              </div>
-            )}
             <div>
               <p className="text-xs sm:text-sm text-gray-500">Phone</p>
               <p className="font-medium text-gray-900 text-sm sm:text-base">{student.phone}</p>

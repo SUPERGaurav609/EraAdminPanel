@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { studentAPI, departmentAPI, specialityAPI } from '../../utils/api';
+import { studentAPI, departmentAPI } from '../../utils/api';
 import { HiArrowLeft, HiPlus, HiRefresh } from 'react-icons/hi';
 
 const AddStudent = () => {
@@ -9,18 +9,9 @@ const AddStudent = () => {
   const [loading, setLoading] = useState(false);
 
   const [departments, setDepartments] = useState([]);
-  const [specialities, setSpecialities] = useState([]);
-  const [filteredSpecialities, setFilteredSpecialities] = useState([]);
-  const [showSpecialityModal, setShowSpecialityModal] = useState(false);
-  const [specialityForm, setSpecialityForm] = useState({
-    name: '',
-    totalSeats: '',
-    department: ''
-  });
 
   useEffect(() => {
     fetchDepartments();
-    fetchSpecialities();
   }, []);
 
   const fetchDepartments = async () => {
@@ -31,43 +22,10 @@ const AddStudent = () => {
       // Handle error silently
     }
   };
-
-  const fetchSpecialities = async () => {
-    try {
-      const response = await specialityAPI.getAll();
-      const specialitiesData = response.data.data || [];
-      
-      // Get all students to calculate actual remaining seats
-      const studentsResponse = await studentAPI.getAll();
-      const allStudents = studentsResponse.data.data || studentsResponse.data || [];
-      
-      // Calculate remaining seats for each speciality
-      const updatedSpecialities = specialitiesData.map(spec => {
-        const studentsInSpeciality = allStudents.filter(student => {
-          const studentSpecId = student.speciality?._id || student.speciality;
-          return String(studentSpecId) === String(spec._id);
-        }).length;
-        
-        const remainingSeats = Math.max(0, spec.totalSeats - studentsInSpeciality);
-        
-        return {
-          ...spec,
-          occupiedSeats: studentsInSpeciality,
-          availableSeats: remainingSeats,
-          totalSeats: remainingSeats // For dropdown display
-        };
-      });
-      
-      setSpecialities(updatedSpecialities);
-    } catch (error) {
-      // Handle error silently
-    }
-  };
   const [formData, setFormData] = useState({
     name: '',
     rollNumber: '',
     department: '',
-    speciality: '',
     phone: '',
     email: '',
     address: '',
@@ -109,30 +67,6 @@ const AddStudent = () => {
       newFormData.totalFee = (tuition + hostel + security + miscellaneous + ac).toString();
     }
     
-    // Filter specialities when department changes
-    if (e.target.name === 'department') {
-      const selectedDept = departments.find(d => d._id === e.target.value);
-      if (selectedDept) {
-        // Filter specialities by department ID
-        const filtered = specialities.filter(s => s.department._id === selectedDept._id);
-        setFilteredSpecialities(filtered);
-      } else {
-        setFilteredSpecialities([]);
-      }
-      newFormData.speciality = ''; // Reset speciality when department changes
-    }
-    
-    // Handle speciality selection and seat management
-    if (e.target.name === 'speciality' && e.target.value) {
-      const selectedSpec = filteredSpecialities.find(s => s._id === e.target.value);
-      if (selectedSpec) {
-        if (selectedSpec.totalSeats === 0) {
-          toast.error('No seats available in this speciality!');
-          newFormData.speciality = '';
-        }
-      }
-    }
-    
     setFormData(newFormData);
   };
 
@@ -153,7 +87,6 @@ const AddStudent = () => {
         name: formData.name,
         rollNumber: formData.rollNumber,
         department: formData.department, // Send department ID
-        speciality: formData.speciality, // Send speciality ID (required)
         phone: formData.phone,
         email: formData.email || '',
         address: formData.address || '',
@@ -171,30 +104,7 @@ const AddStudent = () => {
       };
 
       await studentAPI.create(submitData);
-      
-      // Update local seat count if speciality is selected
-      if (formData.speciality) {
-        const selectedSpec = filteredSpecialities.find(s => s._id === formData.speciality);
-        const remainingSeats = Math.max(0, selectedSpec.totalSeats - 1);
-        
-        const updatedSpecialities = filteredSpecialities.map(spec => 
-          spec._id === formData.speciality 
-            ? { ...spec, totalSeats: remainingSeats }
-            : spec
-        );
-        setFilteredSpecialities(updatedSpecialities);
-        
-        const updatedMainSpecialities = specialities.map(spec => 
-          spec._id === formData.speciality 
-            ? { ...spec, totalSeats: remainingSeats }
-            : spec
-        );
-        setSpecialities(updatedMainSpecialities);
-        
-        toast.success(`Student added! ${remainingSeats} seats remaining in ${selectedSpec.name}`);
-      } else {
-        toast.success('Student added successfully!');
-      }
+      toast.success('Student added successfully!');
       
       // Delay navigation to show toast
       setTimeout(() => {
@@ -288,31 +198,6 @@ const AddStudent = () => {
                   {departments.map(dept => (
                     <option key={dept._id} value={dept._id}>
                       {dept.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-2">
-                  Speciality *
-                </label>
-                <select
-                  name="speciality"
-                  value={formData.speciality}
-                  onChange={handleChange}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  required
-                >
-                  <option value="">Select Speciality</option>
-                  {filteredSpecialities.map(spec => (
-                    <option 
-                      key={spec._id} 
-                      value={spec._id}
-                      disabled={spec.totalSeats === 0}
-                    >
-                      {spec.name} ({spec.totalSeats} seats available)
-                      {spec.totalSeats === 0 ? ' - No seats left' : ''}
                     </option>
                   ))}
                 </select>
@@ -447,6 +332,7 @@ const AddStudent = () => {
                   required
                 >
                   <option value="">Select fee type</option>
+                  <option value="Total Fee">Total Fee</option>
                   <option value="Lump Sum">Lump Sum</option>
                   <option value="Instalment">Instalment</option>
                 </select>

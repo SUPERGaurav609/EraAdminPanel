@@ -377,38 +377,6 @@ export const departmentAPI = {
   }
 };
 
-export const specialityAPI = {
-  getAll: async () => {
-    const response = await api.get('/specialities');
-    return response;
-  },
-
-  getByDepartment: async (departmentId) => {
-    const response = await api.get(`/specialities/department/${departmentId}`);
-    return response;
-  },
-
-  create: async (specialityData) => {
-    const response = await api.post('/specialities', specialityData);
-    return response;
-  },
-
-  update: async (id, specialityData) => {
-    const response = await api.put(`/specialities/${id}`, specialityData);
-    return response;
-  },
-
-  updateSeats: async (id, seatData) => {
-    const response = await api.put(`/specialities/${id}/seats`, seatData);
-    return response;
-  },
-
-  delete: async (id) => {
-    const response = await api.delete(`/specialities/${id}`);
-    return response;
-  }
-};
-
 export const employeeAPI = {
   getAll: async () => {
     const response = await api.get('/employees');

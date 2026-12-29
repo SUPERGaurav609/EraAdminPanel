@@ -4,12 +4,8 @@ import Swal from 'sweetalert2';
 
 const Settings = () => {
   const [isAddDepartmentModalOpen, setIsAddDepartmentModalOpen] = useState(false);
-  const [isAddSpecialityModalOpen, setIsAddSpecialityModalOpen] = useState(false);
   const [isAddEmployeeModalOpen, setIsAddEmployeeModalOpen] = useState(false);
   const [departmentName, setDepartmentName] = useState('');
-  const [specialityName, setSpecialityName] = useState('');
-  const [specialitySeats, setSpecialitySeats] = useState('');
-  const [specialityDepartment, setSpecialityDepartment] = useState('');
   const [employeeName, setEmployeeName] = useState('');
   const [employeeEmail, setEmployeeEmail] = useState('');
   const [employeePassword, setEmployeePassword] = useState('');
@@ -31,25 +27,6 @@ const Settings = () => {
         title: 'Success',
         text: `${departmentName} Successfully added`,
         icon: 'success',
-      });
-    }
-  };
-
-  const handleAddSpeciality = () => {
-    setIsAddSpecialityModalOpen(true);
-  };
-
-  const handleSubmitSpeciality = () => {
-    if (specialityName.trim() && specialitySeats.trim() && specialityDepartment.trim()) {
-      // console.log('adding speciality:', { specialityName, specialitySeats, specialityDepartment });
-      setSpecialityName('');
-      setSpecialitySeats('');
-      setSpecialityDepartment('');
-      setIsAddSpecialityModalOpen(false);
-      Swal.fire({
-        title: 'Success',
-        text: `${specialityName} with ${specialitySeats} seats is added successfully`,
-        icon: 'success'
       });
     }
   };
@@ -92,13 +69,6 @@ const Settings = () => {
       icon: <HiOfficeBuilding className="w-8 h-8" />,
       onClick: handleAddDepartment,
       color: "bg-blue-100 text-blue-600"
-    },
-    {
-      title: "Add Speciality",
-      description: "Add new specialities with seat allocation",
-      icon: <HiAcademicCap className="w-8 h-8" />,
-      onClick: handleAddSpeciality,
-      color: "bg-green-100 text-green-600"
     },
     {
       title: "Add Employees",
@@ -161,63 +131,6 @@ const Settings = () => {
               </button>
               <button
                 onClick={handleSubmitDepartment}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                Add
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add Speciality Modal */}
-      {isAddSpecialityModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-[9999]">
-          <div className="bg-white rounded-lg p-6 w-96 max-w-md mx-4">
-            <h3 className="text-lg font-semibold mb-4">Add New Speciality</h3>
-            <div className="space-y-4">
-              <select
-                value={specialityDepartment}
-                onChange={(e) => setSpecialityDepartment(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Select Department</option>
-                <option value="mbbs">MBBS</option>
-                <option value="md">MD</option>
-                <option value="ms">MS</option>
-                <option value="bds">BDS</option>
-                <option value="mds">MDS</option>
-                <option value="nursing">NURSING</option>
-              </select>
-              <input
-                type="text"
-                placeholder="Enter speciality name"
-                value={specialityName}
-                onChange={(e) => setSpecialityName(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <input
-                type="number"
-                placeholder="Enter number of seats"
-                value={specialitySeats}
-                onChange={(e) => setSpecialitySeats(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-            <div className="flex justify-end space-x-3 mt-4">
-              <button
-                onClick={() => {
-                  setIsAddSpecialityModalOpen(false);
-                  setSpecialityName('');
-                  setSpecialitySeats('');
-                  setSpecialityDepartment('');
-                }}
-                className="px-4 py-2 text-gray-600 hover:text-gray-800 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSubmitSpeciality}
                 className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
               >
                 Add

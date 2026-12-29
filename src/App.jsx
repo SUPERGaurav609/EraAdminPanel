@@ -28,7 +28,6 @@ import FeeDetails from "./pages/Fees/FeeDetails";
 import ChangePassword from "./pages/ChangePassword";
 import Settings from "./pages/Settings";
 import AddDepartment from "./pages/settings/AddDepartment";
-import AddSpeciality from "./pages/settings/AddSpeciality";
 import AddEmployee from "./pages/AddEmployee";
 import ManageEmployee from "./pages/employees/ManageEmployee";
 import EmployeeLogs from "./pages/employees/EmployeeLogs";
@@ -76,7 +75,6 @@ function App() {
             {/* Settings */}
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/add-department" element={<AddDepartment />} />
-            <Route path="/settings/add-speciality" element={<AddSpeciality />} />
             <Route path="/settings/add-employee" element={<AddEmployee />} />
             
             {/* Employees */}

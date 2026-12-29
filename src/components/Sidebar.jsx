@@ -158,11 +158,6 @@ const Sidebar = ({ onNavigate }) => {
       icon: <HiOfficeBuilding className="w-4 h-4" />
     },
     {
-      title: "Add Speciality",
-      path: "/settings/add-speciality",
-      icon: <HiAcademicCap className="w-4 h-4" />
-    },
-    {
       title: "Add Employee",
       path: "/settings/add-employee",
       icon: <HiUserGroup className="w-4 h-4" />
