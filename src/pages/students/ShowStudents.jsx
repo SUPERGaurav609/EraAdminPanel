@@ -494,6 +494,32 @@ const ShowStudents = () => {
             <span className="hidden sm:inline">Download Excel</span>
             <span className="sm:hidden">Excel</span>
           </button>
+          <button
+            onClick={() => {
+              const templateData = [
+                {
+                  'Name': 'Rahul Sharma',
+                  'Roll Number': 'ERA001',
+                  'Email': 'rahul@example.com',
+                  'Phone': '9876543210',
+                  'Department': 'Computer Science',
+                  'Course': 'B.Tech',
+                  'Year': '1st Year',
+                  'Semester': '1st Semester'
+                }
+              ];
+              const ws = XLSX.utils.json_to_sheet(templateData);
+              const wb = XLSX.utils.book_new();
+              XLSX.utils.book_append_sheet(wb, ws, 'Student Template');
+              XLSX.writeFile(wb, 'Student_Import_Template.xlsx');
+              toast.success('Student template downloaded!');
+            }}
+            className="flex items-center justify-center px-3 sm:px-4 lg:px-6 py-2 sm:py-3 space-x-2 text-white transition-all duration-300 rounded-lg sm:rounded-xl bg-teal-500 hover:bg-teal-600 shadow-lg hover:shadow-xl font-semibold text-xs sm:text-sm lg:text-base min-h-[40px] sm:min-h-[44px]"
+          >
+            <HiDownload className="w-3 h-3 sm:w-4 sm:h-4 lg:w-5 lg:h-5" />
+            <span className="hidden sm:inline">Template</span>
+            <span className="sm:hidden">Template</span>
+          </button>
           <input
             type="file"
             ref={fileInputRef}
