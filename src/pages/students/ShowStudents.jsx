@@ -168,10 +168,19 @@ const ShowStudents = () => {
       return sum + Number(fee.paidAmount || fee.amount || 0);
     }, 0);
 
+    const paidByType = {};
+    studentFees.forEach(fee => {
+      const type = fee.feeType || 'Fee';
+      paidByType[type] = (paidByType[type] || 0) + Number(fee.paidAmount || fee.amount || 0);
+    });
+    const paidDetails = Object.entries(paidByType)
+      .map(([type, amt]) => `${type}: ${amt}`)
+      .join(', ') || 'None';
+
     const balanceAmount = Math.max(0, totalFee - paidFee);
     const status = balanceAmount <= 0 ? 'Paid' : paidFee > 0 ? 'Partial' : 'Due';
 
-    return { status, balanceAmount, totalFee, paidFee };
+    return { status, balanceAmount, totalFee, paidFee, paidDetails };
   };
 
   const filteredStudents = Array.isArray(students) ? students.filter(student => {
@@ -258,7 +267,7 @@ const ShowStudents = () => {
 
   const handleExcelDownload = () => {
     const excelData = filteredStudents.map(student => {
-      const { status, balanceAmount, totalFee, paidFee } = calculateFeeStatus(student);
+      const { status, balanceAmount, totalFee, paidFee, paidDetails } = calculateFeeStatus(student);
       return {
         'Name': student.name || '',
         'Roll Number': student.rollNumber || '',
@@ -279,6 +288,7 @@ const ShowStudents = () => {
         'AC Charge': student.acCharge || 0,
         'Total Fee': totalFee || 0,
         'Paid Fee': paidFee || 0,
+        'Paid For': paidDetails,
         'balance Amount': balanceAmount || 0,
         'Fee Status': status
       };

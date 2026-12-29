@@ -57,12 +57,21 @@ const ShowFees = () => {
   };
 
   const parseExcelDate = (rawVal, fallback) => {
-    if (!rawVal || String(rawVal) === 'N/A') return fallback;
+    if (!rawVal || String(rawVal).trim() === 'N/A') return fallback;
     if (typeof rawVal === 'number') {
       const excelEpoch = new Date(Date.UTC(1899, 11, 30));
       return new Date(excelEpoch.getTime() + rawVal * 86400000).toISOString().split('T')[0];
     }
-    return String(rawVal).trim();
+    const str = String(rawVal).trim();
+    const ddmmyyyy = str.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (ddmmyyyy) {
+      return `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}`;
+    }
+    const ddmmyyyyDash = str.match(/^(\d{2})-(\d{2})-(\d{4})/);
+    if (ddmmyyyyDash) {
+      return `${ddmmyyyyDash[3]}-${ddmmyyyyDash[2]}-${ddmmyyyyDash[1]}`;
+    }
+    return str;
   };
 
   const handleImportExcel = async (e) => {
@@ -84,7 +93,32 @@ const ShowFees = () => {
 
       let successCount = 0;
       let failCount = 0;
+      let skippedDuplicateCount = 0;
       const importErrors = [];
+
+      // Always fetch latest fees & students from DB before computing diffs
+      const [freshFeesRes, freshStudentsRes] = await Promise.all([
+        feeAPI.getAll(),
+        studentAPI.getFeeOptions()
+      ]);
+      const latestFees = Array.isArray(freshFeesRes.data?.data || freshFeesRes.data)
+        ? (freshFeesRes.data?.data || freshFeesRes.data)
+        : fees;
+      const latestStudents = Array.isArray(freshStudentsRes.data?.data || freshStudentsRes.data)
+        ? (freshStudentsRes.data?.data || freshStudentsRes.data)
+        : students;
+
+      // Track already-paid amount per student & feeType from DB (+ updated live during import)
+      const paidByStudentAndType = {};
+      latestFees.forEach(existing => {
+        const isPaid = existing.status === 'paid' || existing.status === 'Paid' || existing.status === 'PAID';
+        if (!isPaid) return;
+        const sid = String(existing.studentId?._id || existing.studentId || '');
+        const fType = String(existing.feeType || '').toLowerCase();
+        if (!sid || !fType) return;
+        if (!paidByStudentAndType[sid]) paidByStudentAndType[sid] = {};
+        paidByStudentAndType[sid][fType] = (paidByStudentAndType[sid][fType] || 0) + Number(existing.paidAmount || existing.amount || 0);
+      });
 
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
@@ -94,15 +128,13 @@ const ShowFees = () => {
         const roll = rawRoll.toLowerCase();
         const name = rawName.toLowerCase();
 
-        const matchedStudent = students.find(
-          (s) =>
-            (roll && String(s.rollNumber || '').trim().toLowerCase() === roll) ||
-            (name && String(s.name || '').trim().toLowerCase() === name)
-        );
+        const matchedStudent =
+          (roll ? latestStudents.find(s => String(s.rollNumber || '').trim().toLowerCase() === roll) : null) ||
+          (!roll && name ? latestStudents.find(s => String(s.name || '').trim().toLowerCase() === name) : null);
 
         if (!matchedStudent) {
           failCount++;
-          importErrors.push(`Row ${rowNum} (${rawName || 'No Name'} | Roll: ${rawRoll || 'N/A'}): Student not found in database`);
+          importErrors.push(`Row ${rowNum} (${rawName || 'No Name'} | Roll: ${rawRoll || 'N/A'}): Student not found in our records`);
           continue;
         }
 
@@ -124,9 +156,10 @@ const ShowFees = () => {
         if (individualEntries.length > 0) {
           // Total fee is the student's total fee, NOT a payment when individual fee payments are specified
           feeEntries = individualEntries;
-          if (!isNaN(excelTotalFee) && excelTotalFee > 0 && (matchedStudent.totalFee || 0) !== excelTotalFee) {
+          if (!isNaN(excelTotalFee) && excelTotalFee > 0 && (matchedStudent.totalFee || 0) === 0) {
             try {
               await studentAPI.update(matchedStudent._id, { totalFee: excelTotalFee });
+              matchedStudent.totalFee = excelTotalFee;
             } catch {
               // Ignore if user lacks student edit permission
             }
@@ -161,16 +194,65 @@ const ShowFees = () => {
           todayStr
         );
 
-        const feeStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase() || 'paid';
+        const rawStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase();
+        const feeStatus = (rawStatus === 'pending' || rawStatus === 'overdue') ? rawStatus : 'paid';
         const payMode = String(row['Payment Mode'] || row['Payment Method'] || row['paymentMethod'] || 'Cash').trim();
         const transactionId = String(row['Transaction ID'] || row['transactionId'] || '').trim();
         const checkNumber = String(row['Cheque/DD Number'] || row['checkNumber'] || '').trim();
         const bankName = String(row['Bank Name'] || row['bankName'] || '').trim();
         const desc = String(row['Remark'] || row['Description/Remark'] || row['Description'] || row['description'] || '').trim();
 
+        const componentTotal = (
+          (matchedStudent.tuitionFee || 0) +
+          (matchedStudent.hostelFee || 0) +
+          (matchedStudent.securityFee || 0) +
+          (matchedStudent.acCharge || 0) +
+          (matchedStudent.miscellaneousFee || 0)
+        );
+        const studentTotalLimit = componentTotal > 0 ? componentTotal : (matchedStudent.totalFee || 0);
+        if (studentTotalLimit > 0 && !isNaN(excelTotalFee) && excelTotalFee > studentTotalLimit) {
+          failCount++;
+          importErrors.push(
+            `Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber} | Total fee): Entered ₹${excelTotalFee.toLocaleString('en-IN')} exceeds fixed total fee ₹${studentTotalLimit.toLocaleString('en-IN')}`
+          );
+          continue;
+        }
+
+        const feeLimitMap = {
+          'Total fee': studentTotalLimit,
+          'Tuition Fee': componentTotal > 0 ? (matchedStudent.tuitionFee || 0) : studentTotalLimit,
+          'Hostel Fee': componentTotal > 0 ? (matchedStudent.hostelFee || 0) : studentTotalLimit,
+          'Security Fee': componentTotal > 0 ? (matchedStudent.securityFee || 0) : studentTotalLimit,
+          'AC Charge': componentTotal > 0 ? (matchedStudent.acCharge || 0) : studentTotalLimit,
+          'Miscellaneous Fee': componentTotal > 0 ? (matchedStudent.miscellaneousFee || 0) : studentTotalLimit
+        };
+
         for (const entry of feeEntries) {
-          const amount = entry.amount;
+          if (entry.feeType !== 'Fine') {
+            const fixedLimit = feeLimitMap[entry.feeType];
+            const shouldCheckLimit = componentTotal > 0 || studentTotalLimit > 0;
+            if (shouldCheckLimit && fixedLimit !== undefined && entry.amount > fixedLimit) {
+              failCount++;
+              importErrors.push(
+                `Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber} | ${entry.feeType}): Entered ₹${entry.amount.toLocaleString('en-IN')} exceeds fixed limit ₹${fixedLimit.toLocaleString('en-IN')}`
+              );
+              continue;
+            }
+          }
+
+          const sid = String(matchedStudent._id);
+          const fTypeKey = String(entry.feeType).toLowerCase();
+          const alreadyPaid = (paidByStudentAndType[sid] && paidByStudentAndType[sid][fTypeKey]) || 0;
+          const diff = entry.amount - alreadyPaid;
+
+          if (diff <= 0) {
+            skippedDuplicateCount++;
+            continue;
+          }
+
+          const amount = diff;
           const paidAmt = feeStatus === 'paid' ? amount : Number(row['Paid Amount'] || row['paidAmount'] || 0);
+
           try {
             const res = await feeAPI.create({
               studentId: matchedStudent._id,
@@ -206,11 +288,13 @@ const ShowFees = () => {
                   bankName: bankName || undefined
                 });
               }
+              if (!paidByStudentAndType[sid]) paidByStudentAndType[sid] = {};
+              paidByStudentAndType[sid][fTypeKey] = alreadyPaid + paidAmt;
             }
             successCount++;
           } catch (err) {
             failCount++;
-            const msg = err?.response?.data?.message || err?.message || 'Failed to save fee';
+            const msg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to save fee';
             importErrors.push(`Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber} | ${entry.feeType}): ${msg}`);
           }
         }
@@ -218,9 +302,11 @@ const ShowFees = () => {
 
       await fetchFees();
       if (successCount > 0) {
-        toast.success(`Imported ${successCount} fee record(s)${failCount ? `, ${failCount} skipped` : ''}!`);
+        toast.success(`Imported ${successCount} new payment(s)${skippedDuplicateCount ? `, ${skippedDuplicateCount} unchanged skipped` : ''}${failCount ? `, ${failCount} failed` : ''}!`);
+      } else if (skippedDuplicateCount > 0 && failCount === 0) {
+        toast.success(`All ${skippedDuplicateCount} fee entry(s) already up to date (no duplicates added).`);
       } else {
-        toast.error(`No records imported (${failCount} skipped).`);
+        toast.error(`No records imported (${failCount} failed).`);
       }
 
       if (importErrors.length > 0) {
@@ -676,78 +762,125 @@ const ShowFees = () => {
                 setFees(freshFees);
                 setStudents(freshStudents);
 
-                const currentFiltered = freshFees.filter(fee => {
-                  const studentName = fee?.studentId?.name || 'Unknown Student';
-                  const matchesSearch = studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                    (fee?.feeType || '').toLowerCase().includes(searchTerm.toLowerCase());
-
-                  let matchesFilter = false;
-                  if (filterStatus === 'all') {
-                    matchesFilter = true;
-                  } else if (filterStatus === 'paid') {
-                    matchesFilter = fee?.status === 'paid' || fee?.status === 'Paid' || fee?.status === 'PAID';
-                  } else if (filterStatus === 'partial') {
-                    matchesFilter = !(fee?.status === 'paid' || fee?.status === 'Paid' || fee?.status === 'PAID') ||
-                      fee?.status === 'partial' || fee?.status === 'Partial' || fee?.status === 'PARTIAL';
-                  } else if (filterStatus === 'overdue') {
-                    matchesFilter = fee?.status === 'overdue' || fee?.status === 'Overdue' || fee?.status === 'OVERDUE';
-                  }
-                  return matchesSearch && matchesFilter;
-                });
-
-                if (currentFiltered.length === 0 && (filterStatus !== 'all' && filterStatus !== 'partial')) {
-                  toast.dismiss(loadingToast);
-                  toast.error('No data to download');
-                  return;
-                }
-
-                // Pre-calculate total paid per student across all paid fee records
-                const studentPaidMap = {};
-                const studentHasFeeMap = {};
+                const feesByStudent = {};
                 freshFees.forEach(f => {
                   const sid = String(f.studentId?._id || f.studentId || '');
                   if (!sid) return;
-                  studentHasFeeMap[sid] = true;
-                  const isPaid = f.status === 'paid' || f.status === 'Paid' || f.status === 'PAID';
-                  if (isPaid) {
-                    studentPaidMap[sid] = (studentPaidMap[sid] || 0) + Number(f.paidAmount || f.amount || 0);
-                  }
+                  if (!feesByStudent[sid]) feesByStudent[sid] = [];
+                  feesByStudent[sid].push(f);
                 });
 
-                const excelData = currentFiltered.map(fee => {
-                  const sid = String(fee.studentId?._id || fee.studentId || '');
-                  const student = freshStudents.find(s => String(s._id) === sid);
-                  const componentTotal = student ? (
+                const excelData = [];
+                const paymentRecordsData = [];
+                freshStudents.forEach(student => {
+                  const sid = String(student._id);
+                  const studentFees = feesByStudent[sid] || [];
+                  if (studentFees.length === 0) return;
+
+                  const componentTotal = (
                     (student.tuitionFee || 0) +
                     (student.hostelFee || 0) +
                     (student.securityFee || 0) +
                     (student.acCharge || 0) +
                     (student.miscellaneousFee || 0)
-                  ) : 0;
-                  const totalFee = componentTotal > 0 ? componentTotal : (student?.totalFee || 0);
-                  const paidAmount = studentPaidMap[sid] || 0;
-                  const balanceAmount = Math.max(0, totalFee - paidAmount);
+                  );
+                  const totalFee = componentTotal > 0 ? componentTotal : (student.totalFee || 0);
+
+                  const paidByType = {
+                    'Tuition Fee': 0,
+                    'Hostel Fee': 0,
+                    'Security Fee': 0,
+                    'AC Charge': 0,
+                    'Miscellaneous Fee': 0,
+                    'Fine': 0
+                  };
+
+                  let totalPaid = 0;
+                  let hasOverdue = false;
+
+                  studentFees.forEach(f => {
+                    const isPaid = f.status === 'paid' || f.status === 'Paid' || f.status === 'PAID';
+                    if (f.status === 'overdue' || f.status === 'Overdue' || f.status === 'OVERDUE') {
+                      hasOverdue = true;
+                    }
+                    if (isPaid) {
+                      const amt = Number(f.paidAmount || f.amount || 0);
+                      totalPaid += amt;
+                      if (Object.prototype.hasOwnProperty.call(paidByType, f.feeType)) {
+                        paidByType[f.feeType] += amt;
+                      }
+                    }
+                  });
+
+                  const balanceAmount = Math.max(0, totalFee - totalPaid);
+                  const studentStatus = balanceAmount <= 0
+                    ? 'paid'
+                    : totalPaid > 0
+                      ? 'partial'
+                      : hasOverdue
+                        ? 'overdue'
+                        : 'pending';
+
+                  if (filterStatus !== 'all' && studentStatus !== filterStatus) return;
+
+                  if (!matchesDateFilterForStudent({ student, fees: studentFees })) return;
+
+                  if (searchTerm.trim()) {
+                    const q = searchTerm.toLowerCase();
+                    const matchesSearch = (student.name || '').toLowerCase().includes(q) ||
+                      (student.rollNumber || '').toLowerCase().includes(q) ||
+                      studentFees.some(f => (f?.feeType || '').toLowerCase().includes(q));
+                    if (!matchesSearch) return;
+                  }
+
+                  const deptName = typeof student.department === 'object'
+                    ? (student.department?.name || 'N/A')
+                    : (student.department || 'N/A');
+
                   const realStatus = balanceAmount <= 0
                     ? 'Fully Paid'
-                    : paidAmount > 0
+                    : totalPaid > 0
                       ? 'Partial'
-                      : (fee.status === 'overdue' ? 'Overdue' : 'Pending');
+                      : hasOverdue
+                        ? 'Overdue'
+                        : 'Pending';
 
-                  return {
-                    'Student Name': fee.studentId?.name || student?.name || 'Unknown',
-                    'Roll Number': fee.studentId?.rollNumber || student?.rollNumber || 'N/A',
-                    'Phone': fee.studentId?.phone || student?.phone || 'N/A',
-                    'Total Fee': totalFee,
-                    'Fee Type': fee.feeType || 'N/A',
-                    'Description/Remark': fee.description || 'No description',
-                    'Amount': fee.amount || 0,
-                    'Paid Amount': paidAmount,
-                    'balance Amount': balanceAmount,
-                    'Status': realStatus,
-                    'Due Date': formatDate(fee.dueDate),
-                    'Paid Date': formatDate(fee.paidDate),
-                    'Payment Method': fee.paymentMethod || 'N/A'
-                  };
+                  // Export every individual payment record as its own row in Sheet 1 (All Fees Data)
+                  studentFees
+                    .slice()
+                    .sort((a, b) => new Date(a.paidDate || a.createdAt) - new Date(b.paidDate || b.createdAt))
+                    .forEach((f, idx) => {
+                      const fDT = formatDateTime(f.paidDate || f.updatedAt || f.createdAt);
+                      const fAmount = Number(f.paidAmount || f.amount || 0);
+                      const fType = f.feeType || '';
+
+                      excelData.push({
+                        'Roll Number': student.rollNumber || 'N/A',
+                        'Student Name': student.name || 'Unknown',
+                        'Department': deptName,
+                        'Phone': student.phone || 'N/A',
+                        'Payment #': idx + 1,
+                        'Total fee': totalFee,
+                        'Tuition Fee': fType === 'Tuition Fee' ? fAmount : 0,
+                        'Hostel Fee': fType === 'Hostel Fee' ? fAmount : 0,
+                        'Security Fee': fType === 'Security Fee' ? fAmount : 0,
+                        'AC Charge': fType === 'AC Charge' ? fAmount : 0,
+                        'Miscellaneous Fee': fType === 'Miscellaneous Fee' ? fAmount : 0,
+                        'Fine': fType === 'Fine' ? fAmount : 0,
+                        'Paid Amount': fAmount,
+                        'Total Paid': totalPaid,
+                        'balance Amount': balanceAmount,
+                        'Status': realStatus,
+                        'Payment Mode': f.paymentMethod || 'N/A',
+                        'Next Due Date': formatDate(f.dueDate),
+                        'Payment Date': fDT ? `${fDT.date} ${fDT.time}` : 'N/A',
+                        'Transaction ID': f.transactionId || '',
+                        'Cheque/DD Number': f.checkNumber || '',
+                        'Bank Name': f.bankName || '',
+                        'Receipt No': f.receiptNumber || '',
+                        'Remark': f.description || ''
+                      });
+                    });
                 });
 
                 if (excelData.length === 0) {
@@ -1035,6 +1168,125 @@ const ShowFees = () => {
               {uniqueStudents
                 .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
                 .map((studentData, idx) => {
+                  // Enhanced safety checks
+                  if (!studentData || !studentData.student || !studentData.student._id) {
+                    return null;
+                  }
+
+                  const student = students.find(s => s && s._id === studentData.student._id);
+                  const componentTotal = student ? (
+                    (student.tuitionFee || 0) +
+                    (student.hostelFee || 0) +
+                    (student.securityFee || 0) +
+                    (student.acCharge || 0) +
+                    (student.miscellaneousFee || 0)
+                  ) : 0;
+                  const totalFee = componentTotal > 0 ? componentTotal : (student?.totalFee || 0);
+
+                  // Use actual paid amount from fee records
+                  const actualPaidAmount = studentData.paidAmount || 0;
+                  const actualbalanceAmount = Math.max(0, totalFee - actualPaidAmount);
+
+                  return (
+                    <tr key={studentData.student._id} className="hover:bg-gray-50">
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-700">
+                        {(currentPage - 1) * itemsPerPage + idx + 1}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center">
+                          <div className="flex-shrink-0 h-10 w-10">
+                            <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center">
+                              <span className="text-blue-600 font-medium text-sm">
+                                {studentData.student?.name?.charAt(0) || 'U'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="ml-4">
+                            <div className="text-sm font-medium text-gray-900">
+                              {studentData.student?.name || 'Unknown Student'}
+                            </div>
+
+                            <div className="text-sm text-gray-500">
+                              Roll: {studentData.student?.rollNumber || 'N/A'}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="text-sm font-medium text-gray-900">{studentData.fees.length} Fee Records</div>
+
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="text-sm font-medium text-blue-900">₹{totalFee.toLocaleString()}</div>
+                        {/* <div className="text-xs text-gray-500">{student?.department || 'N/A'}</div> */}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="text-sm text-green-600">Paid: ₹{actualPaidAmount.toLocaleString()}</div>
+                        <div className="text-sm text-orange-600">Balance: ₹{actualbalanceAmount.toLocaleString()}</div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${actualbalanceAmount <= 0 ? 'bg-green-100 text-green-800' :
+                          actualPaidAmount > 0 ? 'bg-yellow-100 text-yellow-800' :
+                            'bg-red-100 text-red-800'
+                          }`}>
+                          {actualbalanceAmount <= 0 ? 'Fully Paid' : actualPaidAmount > 0 ? 'Partial' : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {(() => {
+                          try {
+                            if (studentData.fees && studentData.fees.length > 0) {
+                              const validDates = studentData.fees
+                                .map(f => f.dueDate ? new Date(f.dueDate).getTime() : 0)
+                                .filter(time => !isNaN(time) && time > 0);
+                              if (validDates.length > 0) {
+                                return formatDate(new Date(Math.max(...validDates)));
+                              }
+                            }
+                            return 'N/A';
+                          } catch (error) {
+                            return 'N/A';
+                          }
+                        })()}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                        {(() => {
+                          const latestPay = getLatestPaymentDate(studentData.fees);
+                          const formatted = formatDateTime(latestPay);
+                          if (!formatted) return <span className="text-gray-400">N/A</span>;
+                          return (
+                            <div>
+                              <div className="font-medium text-gray-800">{formatted.date}</div>
+                              <div className="text-xs text-gray-500">{formatted.time}</div>
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                        <div className="flex space-x-2">
+                          <button
+                            onClick={() => handleViewDetails(studentData)}
+                            className="text-blue-600 hover:text-blue-900"
+                            title="View Student Details"
+                          >
+                            <HiEye className="w-5 h-5" />
+                          </button>
+
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Mobile Card View */}
+        <div className="lg:hidden p-3 sm:p-4">
+          <div className="space-y-3 sm:space-y-4">
+            {uniqueStudents
+              .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+              .map((studentData) => {
                 // Enhanced safety checks
                 if (!studentData || !studentData.student || !studentData.student._id) {
                   return null;
@@ -1055,198 +1307,79 @@ const ShowFees = () => {
                 const actualbalanceAmount = Math.max(0, totalFee - actualPaidAmount);
 
                 return (
-                  <tr key={studentData.student._id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-700">
-                      {(currentPage - 1) * itemsPerPage + idx + 1}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center">
-                        <div className="flex-shrink-0 h-10 w-10">
-                          <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center">
-                            <span className="text-blue-600 font-medium text-sm">
-                              {studentData.student?.name?.charAt(0) || 'U'}
-                            </span>
-                          </div>
+                  <div key={studentData.student._id} className="bg-white border border-gray-200 rounded-xl p-3 sm:p-4 shadow-sm w-full">
+                    {/* Student Header */}
+                    <div className="flex items-center justify-between mb-2 sm:mb-3">
+                      <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
+                        <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
+                          <span className="text-blue-600 font-medium text-xs sm:text-sm">
+                            {studentData.student?.name?.charAt(0) || 'U'}
+                          </span>
                         </div>
-                        <div className="ml-4">
-                          <div className="text-sm font-medium text-gray-900">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-semibold text-gray-900 truncate">
                             {studentData.student?.name || 'Unknown Student'}
                           </div>
-
-                          <div className="text-sm text-gray-500">
+                          <div className="text-xs text-gray-500 truncate">
                             Roll: {studentData.student?.rollNumber || 'N/A'}
                           </div>
                         </div>
                       </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="text-sm font-medium text-gray-900">{studentData.fees.length} Fee Records</div>
-
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm font-medium text-blue-900">₹{totalFee.toLocaleString()}</div>
-                      {/* <div className="text-xs text-gray-500">{student?.department || 'N/A'}</div> */}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-green-600">Paid: ₹{actualPaidAmount.toLocaleString()}</div>
-                      <div className="text-sm text-orange-600">Balance: ₹{actualbalanceAmount.toLocaleString()}</div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${actualbalanceAmount <= 0 ? 'bg-green-100 text-green-800' :
-                          actualPaidAmount > 0 ? 'bg-yellow-100 text-yellow-800' :
-                            'bg-red-100 text-red-800'
+                      <span className={`inline-flex px-1.5 sm:px-2 py-0.5 sm:py-1 text-xs font-semibold rounded-full flex-shrink-0 ${actualbalanceAmount <= 0 ? 'bg-green-100 text-green-800' :
+                        actualPaidAmount > 0 ? 'bg-yellow-100 text-yellow-800' :
+                          'bg-red-100 text-red-800'
                         }`}>
                         {actualbalanceAmount <= 0 ? 'Fully Paid' : actualPaidAmount > 0 ? 'Partial' : 'Pending'}
                       </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {(() => {
-                        try {
-                          if (studentData.fees && studentData.fees.length > 0) {
-                            const validDates = studentData.fees
-                              .map(f => f.dueDate ? new Date(f.dueDate).getTime() : 0)
-                              .filter(time => !isNaN(time) && time > 0);
-                            if (validDates.length > 0) {
-                              return formatDate(new Date(Math.max(...validDates)));
-                            }
-                          }
-                          return 'N/A';
-                        } catch (error) {
-                          return 'N/A';
-                        }
-                      })()}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                      {(() => {
-                        const latestPay = getLatestPaymentDate(studentData.fees);
-                        const formatted = formatDateTime(latestPay);
-                        if (!formatted) return <span className="text-gray-400">N/A</span>;
-                        return (
-                          <div>
-                            <div className="font-medium text-gray-800">{formatted.date}</div>
-                            <div className="text-xs text-gray-500">{formatted.time}</div>
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                      <div className="flex space-x-2">
-                        <button
-                          onClick={() => handleViewDetails(studentData)}
-                          className="text-blue-600 hover:text-blue-900"
-                          title="View Student Details"
-                        >
-                          <HiEye className="w-5 h-5" />
-                        </button>
+                    </div>
 
+                    {/* Fee Details */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 mb-2 sm:mb-3 text-xs">
+                      <div>
+                        <span className="text-gray-500">Records:</span>
+                        <div className="font-medium text-gray-700">{studentData.fees.length}</div>
                       </div>
-                    </td>
-                  </tr>
+                      <div>
+                        <span className="text-gray-500">Total:</span>
+                        <div className="font-medium text-blue-700">₹{totalFee.toLocaleString()}</div>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <span className="text-gray-500">Amount:</span>
+                        <div className="font-medium text-gray-700">₹{studentData.totalAmount.toLocaleString()}</div>
+                      </div>
+                      <div>
+                        <span className="text-gray-500">Paid:</span>
+                        <div className="font-medium text-green-600">₹{actualPaidAmount.toLocaleString()}</div>
+                      </div>
+                      <div>
+                        <span className="text-gray-500">balance:</span>
+                        <div className="font-medium text-orange-600">₹{actualbalanceAmount.toLocaleString()}</div>
+                      </div>
+                    </div>
+
+                    {/* Fee Types */}
+                    <div className="mb-2 sm:mb-3 p-2 bg-gray-50 rounded-lg">
+                      <span className="text-xs text-gray-500">Fee Types:</span>
+                      <div className="text-xs text-gray-700 max-h-12 overflow-y-auto">
+                        {studentData.fees.map((f, index) => (
+                          <div key={index} className="truncate">{f.feeType}</div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => handleViewDetails(studentData)}
+                        className="flex-1 flex items-center justify-center px-2 py-1.5 sm:py-2 text-xs text-blue-600 bg-blue-100 rounded-lg hover:bg-blue-200 transition-all duration-200 min-h-[32px] sm:min-h-[36px]"
+                      >
+                        <HiEye className="w-3 h-3 mr-1 flex-shrink-0" />
+                        <span className="truncate">View Details</span>
+                      </button>
+                    </div>
+                  </div>
                 )
               })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile Card View */}
-        <div className="lg:hidden p-3 sm:p-4">
-          <div className="space-y-3 sm:space-y-4">
-            {uniqueStudents
-              .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
-              .map((studentData) => {
-              // Enhanced safety checks
-              if (!studentData || !studentData.student || !studentData.student._id) {
-                return null;
-              }
-
-              const student = students.find(s => s && s._id === studentData.student._id);
-              const componentTotal = student ? (
-                (student.tuitionFee || 0) +
-                (student.hostelFee || 0) +
-                (student.securityFee || 0) +
-                (student.acCharge || 0) +
-                (student.miscellaneousFee || 0)
-              ) : 0;
-              const totalFee = componentTotal > 0 ? componentTotal : (student?.totalFee || 0);
-
-              // Use actual paid amount from fee records
-              const actualPaidAmount = studentData.paidAmount || 0;
-              const actualbalanceAmount = Math.max(0, totalFee - actualPaidAmount);
-
-              return (
-                <div key={studentData.student._id} className="bg-white border border-gray-200 rounded-xl p-3 sm:p-4 shadow-sm w-full">
-                  {/* Student Header */}
-                  <div className="flex items-center justify-between mb-2 sm:mb-3">
-                    <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
-                      <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
-                        <span className="text-blue-600 font-medium text-xs sm:text-sm">
-                          {studentData.student?.name?.charAt(0) || 'U'}
-                        </span>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs sm:text-sm font-semibold text-gray-900 truncate">
-                          {studentData.student?.name || 'Unknown Student'}
-                        </div>
-                        <div className="text-xs text-gray-500 truncate">
-                          Roll: {studentData.student?.rollNumber || 'N/A'}
-                        </div>
-                      </div>
-                    </div>
-                    <span className={`inline-flex px-1.5 sm:px-2 py-0.5 sm:py-1 text-xs font-semibold rounded-full flex-shrink-0 ${actualbalanceAmount <= 0 ? 'bg-green-100 text-green-800' :
-                        actualPaidAmount > 0 ? 'bg-yellow-100 text-yellow-800' :
-                          'bg-red-100 text-red-800'
-                      }`}>
-                      {actualbalanceAmount <= 0 ? 'Fully Paid' : actualPaidAmount > 0 ? 'Partial' : 'Pending'}
-                    </span>
-                  </div>
-
-                  {/* Fee Details */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 mb-2 sm:mb-3 text-xs">
-                    <div>
-                      <span className="text-gray-500">Records:</span>
-                      <div className="font-medium text-gray-700">{studentData.fees.length}</div>
-                    </div>
-                    <div>
-                      <span className="text-gray-500">Total:</span>
-                      <div className="font-medium text-blue-700">₹{totalFee.toLocaleString()}</div>
-                    </div>
-                    <div className="col-span-2 sm:col-span-1">
-                      <span className="text-gray-500">Amount:</span>
-                      <div className="font-medium text-gray-700">₹{studentData.totalAmount.toLocaleString()}</div>
-                    </div>
-                    <div>
-                      <span className="text-gray-500">Paid:</span>
-                      <div className="font-medium text-green-600">₹{actualPaidAmount.toLocaleString()}</div>
-                    </div>
-                    <div>
-                      <span className="text-gray-500">balance:</span>
-                      <div className="font-medium text-orange-600">₹{actualbalanceAmount.toLocaleString()}</div>
-                    </div>
-                  </div>
-
-                  {/* Fee Types */}
-                  <div className="mb-2 sm:mb-3 p-2 bg-gray-50 rounded-lg">
-                    <span className="text-xs text-gray-500">Fee Types:</span>
-                    <div className="text-xs text-gray-700 max-h-12 overflow-y-auto">
-                      {studentData.fees.map((f, index) => (
-                        <div key={index} className="truncate">{f.feeType}</div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleViewDetails(studentData)}
-                      className="flex-1 flex items-center justify-center px-2 py-1.5 sm:py-2 text-xs text-blue-600 bg-blue-100 rounded-lg hover:bg-blue-200 transition-all duration-200 min-h-[32px] sm:min-h-[36px]"
-                    >
-                      <HiEye className="w-3 h-3 mr-1 flex-shrink-0" />
-                      <span className="truncate">View Details</span>
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
           </div>
         </div>
         <Pagination
@@ -1316,8 +1449,8 @@ const ShowFees = () => {
                         <td className="px-4 py-3 text-sm text-green-600">₹{(fee.paidAmount || 0).toLocaleString()}</td>
                         <td className="px-4 py-3">
                           <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${fee.status === 'paid' ? 'bg-green-100 text-green-800' :
-                              fee.status === 'partial' ? 'bg-yellow-100 text-yellow-800' :
-                                'bg-red-100 text-red-800'
+                            fee.status === 'partial' ? 'bg-yellow-100 text-yellow-800' :
+                              'bg-red-100 text-red-800'
                             }`}>
                             {fee.status || 'Pending'}
                           </span>

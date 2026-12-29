@@ -1358,7 +1358,31 @@ const StudentDetails = () => {
   if (loading) return <Loader />;
 
   if (!student) {
-    return (
+    const getFeeTypeSummary = (feeType) => {
+    if (!student || !feeType || feeType === 'Fine') return null;
+    const fixedMap = {
+      'Tuition Fee': student.tuitionFee || 0,
+      'Hostel Fee': student.hostelFee || 0,
+      'Security Fee': student.securityFee || 0,
+      'AC Charge': student.acCharge || 0,
+      'Miscellaneous Fee': student.miscellaneousFee || 0,
+      'Total fee': student.totalFee || 0
+    };
+    const fixedTotal = fixedMap[feeType] || 0;
+    if (fixedTotal <= 0) return null;
+
+    const totalPaid = fees
+      .filter(f => f.status === 'paid' && f.feeType === feeType)
+      .reduce((sum, f) => sum + Number(f.paidAmount || f.amount || 0), 0);
+
+    return {
+      fixedTotal,
+      totalPaid,
+      balance: Math.max(0, fixedTotal - totalPaid)
+    };
+  };
+
+  return (
       <div className="text-center py-12">
         <h3 className="text-lg font-medium text-gray-900">Student not found</h3>
         <button
@@ -1370,6 +1394,30 @@ const StudentDetails = () => {
       </div>
     );
   }
+
+  const getFeeTypeSummary = (feeType) => {
+    if (!student || !feeType || feeType === 'Fine') return null;
+    const fixedMap = {
+      'Tuition Fee': student.tuitionFee || 0,
+      'Hostel Fee': student.hostelFee || 0,
+      'Security Fee': student.securityFee || 0,
+      'AC Charge': student.acCharge || 0,
+      'Miscellaneous Fee': student.miscellaneousFee || 0,
+      'Total fee': student.totalFee || 0
+    };
+    const fixedTotal = fixedMap[feeType] || 0;
+    if (fixedTotal <= 0) return null;
+
+    const totalPaid = fees
+      .filter(f => f.status === 'paid' && f.feeType === feeType)
+      .reduce((sum, f) => sum + Number(f.paidAmount || f.amount || 0), 0);
+
+    return {
+      fixedTotal,
+      totalPaid,
+      balance: Math.max(0, fixedTotal - totalPaid)
+    };
+  };
 
   return (
     <div className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-6">
@@ -1620,6 +1668,18 @@ const StudentDetails = () => {
                     {fee.paidAmount > 0 && (
                       <div className="text-sm text-green-600">Paid: ₹{fee.paidAmount?.toLocaleString()}</div>
                     )}
+                    {(() => {
+                      const summary = getFeeTypeSummary(fee.feeType);
+                      if (!summary) return null;
+                      return (
+                        <div className="text-xs text-gray-600 mt-1">
+                          Total: ₹{summary.fixedTotal.toLocaleString()} | Paid: ₹{summary.totalPaid.toLocaleString()} |{' '}
+                          <span className={summary.balance > 0 ? 'text-orange-600 font-medium' : 'text-green-600 font-medium'}>
+                            Balance: ₹{summary.balance.toLocaleString()}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   <td className="px-6 py-4 whitespace-nowrap">
@@ -1703,6 +1763,18 @@ const StudentDetails = () => {
                       <div className="font-medium text-green-600">₹{fee.paidAmount?.toLocaleString()}</div>
                     </div>
                   )}
+                  {(() => {
+                    const summary = getFeeTypeSummary(fee.feeType);
+                    if (!summary) return null;
+                    return (
+                      <div className="col-span-2 text-xs text-gray-600 bg-gray-50 rounded p-2">
+                        Total: ₹{summary.fixedTotal.toLocaleString()} | Paid: ₹{summary.totalPaid.toLocaleString()} |{' '}
+                        <span className={summary.balance > 0 ? 'text-orange-600 font-medium' : 'text-green-600 font-medium'}>
+                          Balance: ₹{summary.balance.toLocaleString()}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   <div>
                     <span className="text-gray-500">Due Date:</span>
                     <div className="font-medium text-gray-700">{fee.dueDate ? (() => {

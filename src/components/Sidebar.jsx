@@ -153,25 +153,25 @@ const Sidebar = ({ onNavigate }) => {
 
   const settingsItems = [
     {
-      title: "Add Department",
+      title: "Add Department/Course",
       path: "/settings/add-department",
       icon: <HiOfficeBuilding className="w-4 h-4" />
     },
-    {
-      title: "Add Employee",
-      path: "/settings/add-employee",
-      icon: <HiUserGroup className="w-4 h-4" />
-    },
-    {
-      title: "Manage Employee",
-      path: "/employees/manage",
-      icon: <HiUsers className="w-4 h-4" />
-    },
-    {
-      title: "Employee Log History",
-      path: "/employees/logs",
-      icon: <HiClipboardList className="w-4 h-4" />
-    }
+    // {
+    //   title: "Add Employee",
+    //   path: "/settings/add-employee",
+    //   icon: <HiUserGroup className="w-4 h-4" />
+    // },
+    // {
+    //   title: "Manage Employee",
+    //   path: "/employees/manage",
+    //   icon: <HiUsers className="w-4 h-4" />
+    // },
+    // {
+    //   title: "Employee Log History",
+    //   path: "/employees/logs",
+    //   icon: <HiClipboardList className="w-4 h-4" />
+    // }
   ];
 
   const navLinkClass = ({ isActive }) =>
