@@ -86,7 +86,7 @@ const ShowFees = () => {
 
         const feeStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase() || 'paid';
         try {
-          await feeAPI.create({
+          const res = await feeAPI.create({
             studentId: matchedStudent._id,
             feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee'),
             amount,
@@ -95,6 +95,10 @@ const ShowFees = () => {
             status: feeStatus,
             description: String(row['Description'] || row['description'] || '')
           });
+          const createdId = res?.data?.data?._id || res?.data?._id;
+          if (feeStatus === 'paid' && createdId) {
+            await feeAPI.payFee(createdId, { paymentMethod: 'Cash', paidAmount: amount });
+          }
           successCount++;
         } catch {
           failCount++;
