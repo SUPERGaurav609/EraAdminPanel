@@ -494,12 +494,12 @@ const ShowStudents = () => {
                   'Parent Phone': '9876543211',
                   'Admission Date': '2026-07-01',
                   'Fee Type': 'Total Fee',
-                  'Tuition Fee': 30000,
+                  'Tuition Fee': 0,
                   'Hostel Fee': 0,
                   'Security Fee': 0,
                   'Miscellaneous Fee': 0,
                   'AC Charge': 0,
-                  'Total Fee': 30000,
+                  'Total Fee': 0,
                   'Paid Fee': 0
                 }
               ];
