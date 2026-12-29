@@ -31,19 +31,17 @@ const ShowFees = () => {
   const handleDownloadTemplate = () => {
     const templateData = [
       {
-        'Student Name': 'Rahul Sharma',
         'Roll Number': 'ERA001',
-        'Phone': '9876543210',
-        'Total Fee': 30000,
+        'Student Name': 'Rahul Sharma',
         'Fee Type': 'Tuition Fee',
-        'Description/Remark': 'Semester 1 Tuition Fee',
         'Amount': 25000,
-        'Paid Amount': 25000,
-        'balance Amount': 0,
-        'Status': 'paid',
-        'Due Date': '2026-12-31',
-        'Paid Date': '2026-07-01',
-        'Payment Method': 'Cash'
+        'Payment Mode': 'Cash',
+        'Next Due Date': '2026-12-31',
+        'Payment Date': '2026-12-29',
+        'Transaction ID': '',
+        'Cheque/DD Number': '',
+        'Bank Name': '',
+        'Remark': 'Semester 1 Tuition Fee'
       }
     ];
     const ws = XLSX.utils.json_to_sheet(templateData);
@@ -51,6 +49,15 @@ const ShowFees = () => {
     XLSX.utils.book_append_sheet(wb, ws, 'Fee Template');
     XLSX.writeFile(wb, 'Fee_Import_Template.xlsx');
     toast.success('Template downloaded!');
+  };
+
+  const parseExcelDate = (rawVal, fallback) => {
+    if (!rawVal || String(rawVal) === 'N/A') return fallback;
+    if (typeof rawVal === 'number') {
+      const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+      return new Date(excelEpoch.getTime() + rawVal * 86400000).toISOString().split('T')[0];
+    }
+    return String(rawVal).trim();
   };
 
   const handleImportExcel = async (e) => {
@@ -72,10 +79,16 @@ const ShowFees = () => {
 
       let successCount = 0;
       let failCount = 0;
+      const importErrors = [];
 
-      for (const row of rows) {
-        const roll = String(row['Roll Number'] || row['rollNumber'] || '').trim().toLowerCase();
-        const name = String(row['Student Name'] || row['studentName'] || '').trim().toLowerCase();
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rowNum = i + 2; // Excel row number (1 = header)
+        const rawRoll = String(row['Roll Number'] || row['rollNumber'] || '').trim();
+        const rawName = String(row['Student Name'] || row['studentName'] || '').trim();
+        const roll = rawRoll.toLowerCase();
+        const name = rawName.toLowerCase();
+
         const matchedStudent = students.find(
           (s) =>
             (roll && String(s.rollNumber || '').trim().toLowerCase() === roll) ||
@@ -84,36 +97,47 @@ const ShowFees = () => {
 
         if (!matchedStudent) {
           failCount++;
+          importErrors.push(`Row ${rowNum} (${rawName || 'No Name'} | Roll: ${rawRoll || 'N/A'}): Student not found in database`);
           continue;
         }
 
         const amount = Number(row['Amount'] || row['amount'] || 0);
-        if (!amount || amount <= 0) {
+        if (!amount || isNaN(amount) || amount <= 0) {
           failCount++;
+          importErrors.push(`Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber}): Amount must be greater than 0`);
           continue;
         }
 
-        const rawDue = row['Due Date'] || row['Due Date (YYYY-MM-DD)'] || row['dueDate'];
-        let dueDate = new Date().toISOString().split('T')[0];
-        if (typeof rawDue === 'number') {
-          const excelEpoch = new Date(Date.UTC(1899, 11, 30));
-          dueDate = new Date(excelEpoch.getTime() + rawDue * 86400000).toISOString().split('T')[0];
-        } else if (rawDue && String(rawDue) !== 'N/A') {
-          dueDate = String(rawDue);
-        }
+        const todayStr = new Date().toISOString().split('T')[0];
+        const dueDate = parseExcelDate(
+          row['Next Due Date'] || row['Due Date'] || row['Due Date (YYYY-MM-DD)'] || row['dueDate'],
+          todayStr
+        );
+        const paidDate = parseExcelDate(
+          row['Payment Date'] || row['Paid Date'] || row['paidDate'],
+          todayStr
+        );
 
         const feeStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase() || 'paid';
         const paidAmt = Number(row['Paid Amount'] || row['paidAmount'] || (feeStatus === 'paid' ? amount : 0));
-        const payMethod = String(row['Payment Method'] || row['paymentMethod'] || 'Cash');
-        const desc = String(row['Description/Remark'] || row['Description'] || row['description'] || '');
+        const payMode = String(row['Payment Mode'] || row['Payment Method'] || row['paymentMethod'] || 'Cash').trim();
+        const transactionId = String(row['Transaction ID'] || row['transactionId'] || '').trim();
+        const checkNumber = String(row['Cheque/DD Number'] || row['checkNumber'] || '').trim();
+        const bankName = String(row['Bank Name'] || row['bankName'] || '').trim();
+        const desc = String(row['Remark'] || row['Description/Remark'] || row['Description'] || row['description'] || '').trim();
 
         try {
           const res = await feeAPI.create({
             studentId: matchedStudent._id,
-            feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee'),
+            feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee').trim(),
             amount,
             paidAmount: feeStatus === 'paid' ? paidAmt : 0,
             dueDate,
+            paidDate: feeStatus === 'paid' ? paidDate : undefined,
+            paymentMethod: payMode !== 'N/A' ? payMode : 'Cash',
+            transactionId: transactionId || undefined,
+            checkNumber: checkNumber || undefined,
+            bankName: bankName || undefined,
             status: feeStatus,
             description: desc
           });
@@ -128,12 +152,21 @@ const ShowFees = () => {
               createdId = latest?._id;
             }
             if (createdId) {
-              await feeAPI.payFee(createdId, { paymentMethod: payMethod !== 'N/A' ? payMethod : 'Cash', paidAmount: paidAmt });
+              await feeAPI.payFee(createdId, {
+                paymentMethod: payMode !== 'N/A' ? payMode : 'Cash',
+                paidAmount: paidAmt,
+                paidDate,
+                transactionId: transactionId || undefined,
+                checkNumber: checkNumber || undefined,
+                bankName: bankName || undefined
+              });
             }
           }
           successCount++;
-        } catch {
+        } catch (err) {
           failCount++;
+          const msg = err?.response?.data?.message || err?.message || 'Failed to save fee';
+          importErrors.push(`Row ${rowNum} (${matchedStudent.name} | Roll: ${matchedStudent.rollNumber}): ${msg}`);
         }
       }
 
@@ -141,7 +174,18 @@ const ShowFees = () => {
       if (successCount > 0) {
         toast.success(`Imported ${successCount} fee record(s)${failCount ? `, ${failCount} skipped` : ''}!`);
       } else {
-        toast.error(`No records imported (${failCount} skipped — check Student Name / Roll Number).`);
+        toast.error(`No records imported (${failCount} skipped).`);
+      }
+
+      if (importErrors.length > 0) {
+        Swal.fire({
+          icon: successCount > 0 ? 'warning' : 'error',
+          title: `Import Issues (${importErrors.length})`,
+          html: `<div style="text-align:left;max-height:260px;overflow-y:auto;font-size:13px;">${importErrors
+            .map(e => `<div style="margin-bottom:6px;padding:6px;background:#fef2f2;border-left:3px solid #ef4444;border-radius:4px;">${e}</div>`)
+            .join('')}</div>`,
+          confirmButtonText: 'OK'
+        });
       }
     } catch (err) {
       console.error('Excel import error:', err);
@@ -267,6 +311,7 @@ const ShowFees = () => {
         seenIds.add(sid);
 
         const studentFees = feesByStudent[sid] || [];
+        if (studentFees.length === 0) return;
         const componentTotal = (
           (student.tuitionFee || 0) +
           (student.hostelFee || 0) +
@@ -658,41 +703,6 @@ const ShowFees = () => {
                     'Payment Method': fee.paymentMethod || 'N/A'
                   };
                 });
-
-                // Include students with 0 fee records when exporting All or Pending
-                if (filterStatus === 'all' || filterStatus === 'partial') {
-                  freshStudents.forEach(student => {
-                    const sid = String(student._id);
-                    if (studentHasFeeMap[sid]) return;
-                    const matchesSearch = (student.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                      (student.rollNumber || '').toLowerCase().includes(searchTerm.toLowerCase());
-                    if (!matchesSearch) return;
-
-                    const componentTotal = (
-                      (student.tuitionFee || 0) +
-                      (student.hostelFee || 0) +
-                      (student.securityFee || 0) +
-                      (student.acCharge || 0) +
-                      (student.miscellaneousFee || 0)
-                    );
-                    const totalFee = componentTotal > 0 ? componentTotal : (student.totalFee || 0);
-                    excelData.push({
-                      'Student Name': student.name || 'Unknown',
-                      'Roll Number': student.rollNumber || 'N/A',
-                      'Phone': student.phone || 'N/A',
-                      'Total Fee': totalFee,
-                      'Fee Type': 'Pending',
-                      'Description/Remark': 'No fee payment yet',
-                      'Amount': 0,
-                      'Paid Amount': 0,
-                      'balance Amount': totalFee,
-                      'Status': totalFee <= 0 ? 'Fully Paid' : 'Pending',
-                      'Due Date': 'N/A',
-                      'Paid Date': 'N/A',
-                      'Payment Method': 'N/A'
-                    });
-                  });
-                }
 
                 if (excelData.length === 0) {
                   toast.dismiss(loadingToast);

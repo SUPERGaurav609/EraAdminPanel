@@ -5,7 +5,8 @@ import toast from 'react-hot-toast';
 import { feeAPI, studentAPI } from '../../utils/api';
 import { useRole } from '../../context/RoleContext';
 import Loader from '../../components/Loader';
-import { HiRefresh, HiArrowLeft, HiPlus } from 'react-icons/hi';
+import { HiRefresh, HiArrowLeft, HiPlus, HiDownload, HiSearch } from 'react-icons/hi';
+import * as XLSX from 'xlsx';
 
 // Fee Balance Display Component
 const FeeBalanceDisplay = ({ studentId, feeType, selectedStudent }) => {
@@ -133,6 +134,8 @@ const AddFee = () => {
   const [fetchingStudents, setFetchingStudents] = useState(true);
   const [paidFeeTypes, setPaidFeeTypes] = useState([]);
   const [fullyPaidStudents, setFullyPaidStudents] = useState([]);
+  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const [studentFeeBreakdown, setStudentFeeBreakdown] = useState({});
 
   const paymentMethods = [
     'Cash',
@@ -158,13 +161,59 @@ const AddFee = () => {
     
     const searchLower = searchTerm.toLowerCase().trim();
     const filtered = students.filter(student => {
+      const deptName = typeof student.department === 'object'
+        ? (student.department?.name || '')
+        : (student.department || '');
       return (student.rollNumber?.toLowerCase() || '').includes(searchLower) ||
              (student.name?.toLowerCase() || '').includes(searchLower) ||
              (student.email?.toLowerCase() || '').includes(searchLower) ||
-             (student.class?.toLowerCase() || '').includes(searchLower);
+             (student.class?.toLowerCase() || '').includes(searchLower) ||
+             deptName.toLowerCase().includes(searchLower);
     });
     setFilteredStudents(filtered);
   }, [searchTerm, students]);
+
+  const handleSelectStudent = (student) => {
+    if (!student) return;
+    if (fullyPaidStudents.includes(student._id)) {
+      toast.info(`${student.name} has already paid all fees`);
+      return;
+    }
+    setSearchTerm('');
+    setShowSearchDropdown(false);
+    setSelectedStudent(student);
+    setFormData(prev => ({
+      ...prev,
+      studentId: student._id,
+      selectedFeeTypes: [],
+      feeAmounts: {}
+    }));
+    setMaxFeeAmount('');
+    checkPaidFeeTypes(student._id);
+  };
+
+  const handleDownloadTemplate = () => {
+    const templateData = [
+      {
+        'Roll Number': 'ERA001',
+        'Student Name': 'Rahul Sharma',
+        'Fee Type': 'Tuition Fee',
+        'Amount': 25000,
+        'Payment Mode': 'Cash',
+        'Transaction ID': '',
+        'Bank Name': '',
+        'Cheque/DD Number': '',
+        'Next Due Date': '2026-12-31',
+        'Payment Date': '2026-12-29',
+        'Remark': 'Semester 1 Tuition Fee'
+      }
+    ];
+    const ws = XLSX.utils.json_to_sheet(templateData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Add Fee Template');
+    XLSX.writeFile(wb, 'Fee_Add_Template.xlsx');
+    toast.success('Fee template downloaded!');
+  };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -187,6 +236,7 @@ const AddFee = () => {
     // Clear search when student is selected and set selected student
     if (name === 'studentId' && value) {
       setSearchTerm('');
+      setShowSearchDropdown(false);
       const student = students.find(s => s._id === value);
       setSelectedStudent(student);
       checkPaidFeeTypes(value);
@@ -200,6 +250,7 @@ const AddFee = () => {
       setSelectedStudent(null);
       setMaxFeeAmount('');
       setPaidFeeTypes([]);
+      setStudentFeeBreakdown({});
       setFormData(prev => ({ ...prev, selectedFeeTypes: [], feeAmounts: {} }));
     }
   };
@@ -217,10 +268,12 @@ const AddFee = () => {
         ? prev.selectedFeeTypes.filter(type => type !== feeType)
         : [...prev.selectedFeeTypes, feeType];
       
-      // Remove amount if deselecting fee type
+      // Auto-fill remaining balance on select, remove amount on deselect
       const newFeeAmounts = { ...prev.feeAmounts };
       if (isSelected) {
         delete newFeeAmounts[feeType];
+      } else if (feeType !== 'Fine' && studentFeeBreakdown[feeType]?.remaining > 0) {
+        newFeeAmounts[feeType] = String(studentFeeBreakdown[feeType].remaining);
       }
       
       return {
@@ -275,31 +328,44 @@ const AddFee = () => {
         .reduce((sum, f) => sum + (f.paidAmount || f.amount || 0), 0);
       
       const totalExpectedAmount = Object.values(feeTypeAmounts).reduce((sum, amount) => sum + amount, 0);
-      const hasTotalFeePayment = totalFeePayments.length > 0 || totalPaidFromAllFees >= totalExpectedAmount;
-      
+      const totalFeeAmount = totalExpectedAmount > 0 ? totalExpectedAmount : (student.totalFee || 0);
+      const totalPaidAmount = feesData
+        .filter(f => f.status === 'paid')
+        .reduce((sum, f) => sum + (f.paidAmount || f.amount || 0), 0);
+
+      const hasTotalFeePayment = totalFeePayments.length > 0 || (totalFeeAmount > 0 && totalPaidAmount >= totalFeeAmount);
+
+      const breakdown = {
+        'Total fee': {
+          total: totalFeeAmount,
+          paid: totalPaidAmount,
+          remaining: Math.max(0, totalFeeAmount - totalPaidAmount)
+        },
+        'Fine': { total: 0, paid: 0, remaining: 0 }
+      };
+
       Object.entries(feeTypeAmounts).forEach(([feeType, totalAmount]) => {
         const paidAmount = feesData
           .filter(f => f.feeType === feeType && f.status === 'paid')
           .reduce((sum, f) => sum + (f.paidAmount || f.amount || 0), 0);
-        
-        // If Total fee was paid, individual fees are considered fully paid
-        // OR if individual fee is fully paid
-        // OR if no amount is set for this fee type
+        const remaining = hasTotalFeePayment ? 0 : Math.max(0, totalAmount - paidAmount);
+
+        breakdown[feeType] = {
+          total: totalAmount,
+          paid: paidAmount,
+          remaining
+        };
+
         if (hasTotalFeePayment || paidAmount >= totalAmount || totalAmount === 0) {
           fullyPaidTypes.push(feeType);
         }
       });
-      
-      // Check Total fee status
-      const totalFeeAmount = Object.values(feeTypeAmounts).reduce((sum, amount) => sum + amount, 0);
-      const totalPaidAmount = feesData
-        .filter(f => f.status === 'paid')
-        .reduce((sum, f) => sum + (f.paidAmount || f.amount || 0), 0);
-      
+
       if (totalFeeAmount === 0 || totalPaidAmount >= totalFeeAmount) {
         fullyPaidTypes.push('Total fee');
       }
-      
+
+      setStudentFeeBreakdown(breakdown);
       setPaidFeeTypes(fullyPaidTypes);
     } catch (error) {
       // console.error('Error checking paid fee types:', error);
@@ -565,14 +631,24 @@ const AddFee = () => {
   return (
     <div className="space-y-4 sm:space-y-6 max-w-full overflow-x-hidden">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-8">
-        <button
-          onClick={() => navigate('/fees/show')}
-          className="bg-gray-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-gray-600 transition-colors duration-200 flex items-center justify-center space-x-2 text-sm sm:text-base w-full sm:w-auto"
-        >
-          <HiRefresh className="w-4 h-4" />
-          <span>Back to Fees</span>
-        </button>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => navigate('/fees/show')}
+            className="bg-gray-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-gray-600 transition-colors duration-200 flex items-center justify-center space-x-2 text-sm sm:text-base"
+          >
+            <HiArrowLeft className="w-4 h-4" />
+            <span>Back to Fees</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadTemplate}
+            className="bg-teal-500 text-white px-3 sm:px-4 py-2 rounded-lg hover:bg-teal-600 transition-colors duration-200 flex items-center justify-center space-x-2 text-sm sm:text-base"
+          >
+            <HiDownload className="w-4 h-4" />
+            <span>Template</span>
+          </button>
+        </div>
         <div className="min-w-0 flex-1 text-right mr-10">
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 mr-20">Add Fee</h1>
           <p className="text-sm sm:text-base text-gray-600 mt-1">Collect fee from students</p>
@@ -588,18 +664,121 @@ const AddFee = () => {
           <div>
             <h3 className="text-base sm:text-lg font-semibold text-gray-900 mb-3 sm:mb-4">Student Selection</h3>
             <div className="space-y-4 sm:space-y-6">
-              <div>
+              <div className="relative">
                 <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-2">
-                  Search Student
+                  Search Student (Name, Roll Number, Department/Course)
                 </label>
-                <input
-                  type="text"
-                  placeholder="Search by name, email, roll number, or branch..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
+                <div className="relative">
+                  <HiSearch className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Type student name, roll number, or department/course..."
+                    value={searchTerm}
+                    onFocus={() => setShowSearchDropdown(true)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSearchTerm(val);
+                      setShowSearchDropdown(Boolean(val.trim()));
+                      // Auto-fill if exact roll number match
+                      const trimmed = val.trim().toLowerCase();
+                      if (trimmed) {
+                        const exactRollMatch = students.find(
+                          s => String(s.rollNumber || '').trim().toLowerCase() === trimmed
+                        );
+                        if (exactRollMatch && !fullyPaidStudents.includes(exactRollMatch._id)) {
+                          handleSelectStudent(exactRollMatch);
+                        }
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && filteredStudents.length > 0) {
+                        e.preventDefault();
+                        const firstAvailable = filteredStudents.find(s => !fullyPaidStudents.includes(s._id));
+                        if (firstAvailable) handleSelectStudent(firstAvailable);
+                      }
+                    }}
+                    className="w-full pl-9 pr-3 sm:pr-4 py-2 sm:py-3 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+
+                {/* Live Search Dropdown */}
+                {showSearchDropdown && searchTerm.trim() && (
+                  <div className="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                    {filteredStudents.length === 0 ? (
+                      <div className="px-4 py-3 text-sm text-gray-500">No matching students found</div>
+                    ) : (
+                      filteredStudents.map(student => {
+                        const isFullyPaid = fullyPaidStudents.includes(student._id);
+                        const deptName = typeof student.department === 'object'
+                          ? student.department?.name
+                          : (student.department || student.class || 'N/A');
+                        return (
+                          <button
+                            key={student._id}
+                            type="button"
+                            disabled={isFullyPaid}
+                            onClick={() => handleSelectStudent(student)}
+                            className={`w-full text-left px-4 py-2.5 border-b border-gray-100 last:border-b-0 flex items-center justify-between gap-2 transition-colors ${
+                              isFullyPaid
+                                ? 'bg-gray-50 text-gray-400 cursor-not-allowed'
+                                : 'hover:bg-blue-50 cursor-pointer'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-gray-900 truncate">
+                                {student.name} <span className="text-xs font-normal text-gray-500">(Roll: {student.rollNumber})</span>
+                              </div>
+                              <div className="text-xs text-gray-500 truncate">
+                                Dept/Course: {deptName} {student.email ? `| ${student.email}` : ''}
+                              </div>
+                            </div>
+                            <div className="text-right flex-shrink-0">
+                              <div className="text-xs font-semibold text-blue-700">
+                                ₹{(student.totalFee || 0).toLocaleString('en-IN')}
+                              </div>
+                              {isFullyPaid && (
+                                <span className="text-[10px] px-1.5 py-0.5 bg-green-100 text-green-700 rounded">Fully Paid</span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
               </div>
+
+              {/* Auto-filled Selected Student Details */}
+              {selectedStudent && (
+                <div className="p-3 sm:p-4 bg-blue-50 border border-blue-200 rounded-lg grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs sm:text-sm">
+                  <div>
+                    <span className="text-gray-500 block">Student Name</span>
+                    <span className="font-semibold text-gray-900">{selectedStudent.name}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 block">Roll Number</span>
+                    <span className="font-semibold text-gray-900">{selectedStudent.rollNumber}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 block">Department/Course</span>
+                    <span className="font-semibold text-gray-900">
+                      {typeof selectedStudent.department === 'object'
+                        ? selectedStudent.department?.name
+                        : (selectedStudent.department || selectedStudent.class || 'N/A')}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 block">Total / Balance</span>
+                    <span className="font-semibold text-blue-800">
+                      ₹{(studentFeeBreakdown['Total fee']?.total ?? selectedStudent.totalFee ?? 0).toLocaleString('en-IN')}
+                      {' / '}
+                      <span className="text-orange-700">
+                        Bal: ₹{(studentFeeBreakdown['Total fee']?.remaining ?? selectedStudent.totalFee ?? 0).toLocaleString('en-IN')}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-2">
                   Select Student *
@@ -691,9 +870,16 @@ const AddFee = () => {
                           onChange={() => !shouldDisable && handleFeeTypeChange(type)}
                           className="mr-2 text-blue-600 focus:ring-blue-500"
                         />
-                        <span className="text-xs sm:text-sm">
-                          {type}{isDisabled ? ' (Paid)' : ''}
-                        </span>
+                        <div className="flex items-center justify-between w-full gap-2">
+                          <span className="text-xs sm:text-sm font-medium">
+                            {type}{isDisabled ? ' (Paid)' : ''}
+                          </span>
+                          {selectedStudent && type !== 'Fine' && studentFeeBreakdown[type] && (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-700 select-none">
+                              ₹{studentFeeBreakdown[type].remaining.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
                       </label>
                     );
                   })}
@@ -807,7 +993,7 @@ const AddFee = () => {
 
               <div>
                 <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-2">
-                  Payment Method *
+                  Payment Mode *
                 </label>
                 <select
                   name="paymentMethod"
@@ -816,7 +1002,7 @@ const AddFee = () => {
                   required
                   className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 >
-                  <option value="">Select payment method</option>
+                  <option value="">Select payment mode</option>
                   {paymentMethods.map(method => (
                     <option key={method} value={method}>{method}</option>
                   ))}
