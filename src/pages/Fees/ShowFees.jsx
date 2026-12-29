@@ -33,7 +33,7 @@ const ShowFees = () => {
         'Fee Type': 'Tuition Fee',
         'Amount': 25000,
         'Due Date (YYYY-MM-DD)': '2026-12-31',
-        'Status': 'pending',
+        'Status': 'paid',
         'Description': 'Semester 1 Tuition Fee'
       }
     ];
@@ -84,13 +84,15 @@ const ShowFees = () => {
           continue;
         }
 
+        const feeStatus = String(row['Status'] || row['status'] || 'paid').trim().toLowerCase() || 'paid';
         try {
           await feeAPI.create({
             studentId: matchedStudent._id,
             feeType: String(row['Fee Type'] || row['feeType'] || 'Tuition Fee'),
             amount,
+            paidAmount: feeStatus === 'paid' ? amount : 0,
             dueDate: row['Due Date (YYYY-MM-DD)'] || row['dueDate'] || new Date().toISOString().split('T')[0],
-            status: String(row['Status'] || row['status'] || 'pending').toLowerCase(),
+            status: feeStatus,
             description: String(row['Description'] || row['description'] || '')
           });
           successCount++;
