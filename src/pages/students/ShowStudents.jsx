@@ -503,6 +503,7 @@ const ShowStudents = () => {
                   'Email': 'rahul@example.com',
                   'Phone': '9876543210',
                   'Department': 'Computer Science',
+                  'Speciality': 'General',
                   'Course': 'B.Tech',
                   'Year': '1st Year',
                   'Semester': '1st Semester'
