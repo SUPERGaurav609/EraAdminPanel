@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { HiOfficeBuilding, HiAcademicCap, HiUserGroup, HiCog } from 'react-icons/hi';
+import React, { useState, useEffect } from 'react';
+import { HiOfficeBuilding, HiAcademicCap, HiUserGroup, HiCog, HiDatabase } from 'react-icons/hi';
 import Swal from 'sweetalert2';
+import api from '../utils/api';
 
 const Settings = () => {
   const [isAddDepartmentModalOpen, setIsAddDepartmentModalOpen] = useState(false);
@@ -13,6 +14,49 @@ const Settings = () => {
   const [dateOfAdding, setDateOfAdding] = useState('');
   const [selectedAccess, setSelectedAccess] = useState([]);
   const [selectedDepartment, setSelectedDepartment] = useState([]);
+  const [backupDir, setBackupDir] = useState('');
+  const [backupFiles, setBackupFiles] = useState([]);
+  const [backupLoading, setBackupLoading] = useState(false);
+
+  useEffect(() => {
+    api.get('/auth/backup-config')
+      .then((res) => {
+        setBackupDir(res.data?.backupDir || '');
+        setBackupFiles(res.data?.files || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveBackupDir = async () => {
+    try {
+      setBackupLoading(true);
+      const res = await api.put('/auth/backup-config', { backupDir });
+      setBackupDir(res.data?.backupDir || backupDir);
+      setBackupFiles(res.data?.files || []);
+      Swal.fire({ title: 'Saved', text: 'Backup location updated!', icon: 'success' });
+    } catch {
+      Swal.fire({ title: 'Error', text: 'Failed to save backup location.', icon: 'error' });
+    } finally {
+      setBackupLoading(false);
+    }
+  };
+
+  const handleManualBackup = async () => {
+    try {
+      setBackupLoading(true);
+      const res = await api.post('/auth/backup');
+      setBackupFiles(res.data?.files || []);
+      Swal.fire({
+        title: res.data?.success ? 'Backup Created' : 'Failed',
+        text: res.data?.filePath || 'Could not create backup.',
+        icon: res.data?.success ? 'success' : 'error',
+      });
+    } catch {
+      Swal.fire({ title: 'Error', text: 'Backup failed.', icon: 'error' });
+    } finally {
+      setBackupLoading(false);
+    }
+  };
 
   const handleAddDepartment = () => {
     setIsAddDepartmentModalOpen(true);
@@ -269,6 +313,54 @@ const Settings = () => {
           </div>
         </div>
       )}
+
+      {/* Database Backup Location */}
+      <div className="mt-8 bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+        <div className="flex items-center space-x-3 mb-4">
+          <div className="p-2 bg-indigo-100 rounded-lg text-indigo-600">
+            <HiDatabase className="w-6 h-6" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-gray-800">Database Auto-Backup Location</h2>
+            <p className="text-xs text-gray-500">Full database backup is created automatically on every login &amp; logout.</p>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <input
+            type="text"
+            value={backupDir}
+            onChange={(e) => setBackupDir(e.target.value)}
+            placeholder="e.g. /Users/name/era-backups or ./backups"
+            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button
+            onClick={handleSaveBackupDir}
+            disabled={backupLoading}
+            className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50"
+          >
+            Save Location
+          </button>
+          <button
+            onClick={handleManualBackup}
+            disabled={backupLoading}
+            className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700 disabled:opacity-50"
+          >
+            Backup Now
+          </button>
+        </div>
+
+        {backupFiles.length > 0 && (
+          <div className="mt-4">
+            <p className="text-xs font-semibold text-gray-600 mb-2">Recent Backups ({backupFiles.length})</p>
+            <div className="max-h-40 overflow-y-auto bg-gray-50 rounded-lg p-3 space-y-1 text-xs text-gray-700 font-mono">
+              {backupFiles.map((f) => (
+                <div key={f}>{f}</div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
