@@ -106,8 +106,7 @@ const ShowFees = () => {
           continue;
         }
 
-        const feeColumns = [
-          'Total fee',
+        const individualFeeColumns = [
           'Tuition Fee',
           'Hostel Fee',
           'Security Fee',
@@ -116,12 +115,27 @@ const ShowFees = () => {
           'Fine'
         ];
 
-        const feeEntries = feeColumns
+        const excelTotalFee = Number(row['Total fee'] || row['Total Fee'] || 0);
+        const individualEntries = individualFeeColumns
           .map(col => ({ feeType: col, amount: Number(row[col] || 0) }))
           .filter(item => !isNaN(item.amount) && item.amount > 0);
 
-        // Fallback for legacy single Fee Type + Amount format
-        if (feeEntries.length === 0) {
+        let feeEntries = [];
+        if (individualEntries.length > 0) {
+          // Total fee is the student's total fee, NOT a payment when individual fee payments are specified
+          feeEntries = individualEntries;
+          if (!isNaN(excelTotalFee) && excelTotalFee > 0 && (matchedStudent.totalFee || 0) !== excelTotalFee) {
+            try {
+              await studentAPI.update(matchedStudent._id, { totalFee: excelTotalFee });
+            } catch {
+              // Ignore if user lacks student edit permission
+            }
+          }
+        } else if (!isNaN(excelTotalFee) && excelTotalFee > 0) {
+          // Only Total fee was entered with no individual fee breakdown -> treat as Total fee payment
+          feeEntries = [{ feeType: 'Total fee', amount: excelTotalFee }];
+        } else {
+          // Fallback for legacy single Fee Type + Amount format
           const legacyAmount = Number(row['Amount'] || row['amount'] || 0);
           if (legacyAmount > 0) {
             feeEntries.push({
