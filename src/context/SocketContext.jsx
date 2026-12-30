@@ -18,7 +18,7 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     // Determine backend socket url from environment or default to localhost:5000
-    const apiUrl = 'https://erabackend.onrender.com/api';
+    const apiUrl = 'https://era-backend-digi.fly.dev/api';
     const socketUrl = apiUrl.replace(/\/api\/?$/, '');
 
     const newSocket = io(socketUrl, {
